@@ -70,7 +70,7 @@ const AudioMetadataEditor = {
         
         // Initialize theme toggle
         if (window.MetadataRemote.UI.ThemeToggle) {
-            // ThemeToggle self-initializes, but we can ensure it's ready
+            // ThemeToggle does not initialize itself; it is started here
             window.MetadataRemote.UI.ThemeToggle.init();
         }
         this.setupHelpBox();
@@ -402,9 +402,6 @@ function applyFieldToFolder(field) {
 }
 
 function saveFieldToFile(field) {
-    console.log('[app.js saveFieldToFile] Called with field:', field);
-    console.log('[app.js saveFieldToFile] Field type:', typeof field);
-    console.log('[app.js saveFieldToFile] Field length:', field ? field.length : 'null');
     MetadataEditor.saveFieldToFile(field, ButtonStatus.showButtonStatus);
 }
 

@@ -244,9 +244,10 @@
             
             try {
                 const result = await API.applyArtToFolder(folderPath, artToApply);
+                const outcome = UIUtils.describeFolderResult(result);
 
-                if (result.status === 'success') {
-                    ButtonStatus.showButtonStatus(button, `Applied to ${result.filesUpdated} files!`, 'success', 3000);
+                if (outcome.ok) {
+                    ButtonStatus.showButtonStatus(button, outcome.message, outcome.type, 3000);
                     
                     if (State.pendingAlbumArt) {
                         State.currentAlbumArt = State.pendingAlbumArt;
@@ -262,12 +263,18 @@
                     }
                     
                     loadHistoryCallback();
+                    
+                    // Some files failed, possibly this one: show what the file now contains
+                    if (outcome.partial && window.MetadataRemote.Metadata.Editor) {
+                        const file = State.currentFile;
+                        setTimeout(() => window.MetadataRemote.Metadata.Editor.reloadCurrentFile(file), 3000);
+                    }
                 } else {
                     ButtonStatus.showButtonStatus(button, result.error || 'Error', 'error');
                 }
             } catch (err) {
                 console.error('Error applying album art to folder:', err);
-                ButtonStatus.showButtonStatus(button, 'Error', 'error');
+                ButtonStatus.showButtonStatus(button, err.message || 'Error', 'error');
             }
             
             button.disabled = false;

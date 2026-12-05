@@ -56,6 +56,7 @@ window.MetadataRemote.State = {
     
     // Filter state for both panes
     foldersFilter: '',       // Filter text for folders
+    folderSearch: null,      // Result of the folder search while the folders filter has text: { query, tree, matchCount, truncated }
     filesFilter: '',         // Filter text for files
     
     // UI state for active dropdowns/filters
@@ -105,7 +106,6 @@ window.MetadataRemote.State = {
     historyActions: [],
     selectedHistoryAction: null,
     historyPanelExpanded: false,
-    historyRefreshTimer: null,
     historyPanelHeight: 400,
     historyListWidth: 50,
     isResizingHistoryPane: false,
@@ -130,6 +130,7 @@ window.MetadataRemote.State = {
         this.foldersSort = { method: 'name', direction: 'asc' };
         this.filesSort = { method: 'name', direction: 'asc' };
         this.foldersFilter = '';
+        this.folderSearch = null;
         this.filesFilter = '';
         this.activeFilterPane = null;
         this.activeSortDropdown = null;

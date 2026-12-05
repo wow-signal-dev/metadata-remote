@@ -1329,7 +1329,8 @@ input:autofill {
     border-color: var(--accent-primary);
 }
 
-#file-list li.selected .play-button {
+#file-list li.selected .play-button,
+#file-list li .play-button.playing {
     display: flex;
 }
 
@@ -2195,6 +2196,7 @@ label {
     border: 2px solid rgba(74, 127, 255, 0.2);
     border-radius: 50%;
     border-top-color: var(--accent-primary);
+    animation: spin 0.8s linear infinite;
 }
 
 input[type="text"] {
@@ -4013,4 +4015,616 @@ button:focus:not(:active):not(.processing):not(.success):not(.error):not(.warnin
 /* Adjust buttons section spacing */
 .buttons {
     margin-top: 1rem;
+}
+
+/* ==========================================================================
+   Mobile & touch optimization
+   - any viewport: dynamic viewport height, no rubber-banding, no tap flash
+   - (hover: none): hover-only affordances are always visible
+   - (pointer: coarse): finger-sized targets, 16px inputs (no iOS focus zoom)
+   - (max-width: 768px): one pane at a time with a bottom tab bar
+   The pane on screen is chosen by body[data-mobile-pane] (see js/ui/mobile.js)
+   ========================================================================== */
+
+html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
+body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Follow the visible viewport as mobile browser toolbars show and hide */
+@supports (height: 100dvh) {
+    body {
+        height: 100dvh;
+    }
+}
+
+button,
+label,
+.tree-item-content,
+#file-list li,
+.play-button,
+.history-item,
+.history-header,
+.sort-option,
+.suggestion-item,
+.extended-fields-toggle,
+.new-field-header,
+.filename-display {
+    touch-action: manipulation;
+}
+
+.tree-item-content {
+    -webkit-touch-callout: none;
+}
+
+.mobile-nav,
+.help-section-touch {
+    display: none;
+}
+
+/* ---- Touch screens: nothing may depend on hovering ---- */
+@media (hover: none) {
+    .help-section-touch {
+        display: block;
+    }
+
+    .control-icon {
+        opacity: 1;
+    }
+
+    .delete-field-btn {
+        opacity: 0.6;
+    }
+
+    /* Hover states stick after a tap: drop the ones that move things around */
+    .control-icon:hover,
+    .sort-direction-btn:hover,
+    .play-button:hover,
+    .filename-display:hover,
+    .filename-cancel:hover,
+    .tree-rename-cancel:hover,
+    .tree-item:hover .tree-icon {
+        transform: none;
+    }
+
+    .history-item:hover {
+        padding-left: 1.25rem;
+    }
+
+    .suggestion-item:hover {
+        padding-left: 1rem;
+    }
+
+    .extended-fields-toggle:hover,
+    .new-field-header:hover {
+        padding-left: 0.75rem;
+    }
+}
+
+/* ---- Finger-sized controls ---- */
+@media (pointer: coarse) {
+    /* Below 16px iOS zooms the page whenever a field is focused */
+    input[type="text"],
+    textarea,
+    .filter-input,
+    .tree-rename-input,
+    .filename-edit input,
+    .new-field-form input[type="text"],
+    .field-edit-textarea {
+        font-size: 16px;
+    }
+
+    .icon-controls {
+        gap: 2px;
+        margin-right: -8px;
+    }
+
+    .control-icon {
+        min-width: 40px;
+        min-height: 40px;
+        font-size: 16px;
+    }
+
+    .sort-controls {
+        margin-left: 0;
+    }
+
+    .sort-direction-btn {
+        min-width: 32px;
+        font-size: 13px;
+    }
+
+    .sort-direction-btn .sort-indicator {
+        font-size: 13px;
+    }
+
+    .sort-dropdown .sort-option {
+        padding: 13px 14px;
+        font-size: 15px;
+    }
+
+    .filter-container.active {
+        max-height: 64px;
+    }
+
+    .tree-item-content {
+        min-height: 44px;
+    }
+
+    #file-list li {
+        min-height: 48px;
+    }
+
+    .play-button {
+        width: 36px;
+        height: 36px;
+    }
+
+    .play-icon {
+        font-size: 14px;
+    }
+
+    .tree-rename-input {
+        height: 36px;
+    }
+
+    .tree-rename-btn {
+        width: 36px;
+        height: 36px;
+        font-size: 1rem;
+    }
+
+    .help-button {
+        min-width: 36px;
+        min-height: 32px;
+    }
+
+    .help-close {
+        min-width: 36px;
+        min-height: 36px;
+    }
+
+    /* Enlarge the hit area of the small theme switch without resizing it */
+    .theme-toggle::after {
+        content: '';
+        position: absolute;
+        top: -12px;
+        right: -12px;
+        bottom: -12px;
+        left: -12px;
+    }
+
+    .delete-field-btn {
+        width: 32px;
+        height: 32px;
+        font-size: 1rem;
+    }
+
+    .apply-field-btn {
+        padding: 0.55rem 1rem;
+        font-size: 0.8rem;
+        min-height: 36px;
+    }
+
+    .confirm-yes,
+    .confirm-no,
+    .delete-confirmation .inline-choice-btn {
+        padding: 0.45rem 0.8rem;
+        font-size: 0.8rem;
+        min-height: 34px;
+    }
+
+    .confirm-text,
+    .delete-confirmation .confirm-text {
+        font-size: 0.8rem;
+    }
+
+    .filename-edit button {
+        min-height: 40px;
+        padding: 0.5rem 0.75rem;
+    }
+
+    .filename-cancel {
+        width: 40px;
+        height: 40px;
+    }
+
+    .album-art-controls button {
+        padding: 0.6rem 0.75rem;
+        font-size: 0.8rem;
+    }
+
+    .extended-fields-toggle,
+    .new-field-header {
+        min-height: 44px;
+        padding: 0.7rem 0.75rem;
+    }
+
+    .new-field-actions .btn {
+        min-height: 40px;
+        padding: 0.6rem 0.9rem;
+    }
+
+    .save-btn,
+    .clear-btn {
+        min-height: 44px;
+        padding: 0.7rem 0.9rem;
+        font-size: 0.9rem;
+    }
+
+    .suggestion-item {
+        padding: 0.85rem 1rem;
+    }
+
+    .history-header {
+        min-height: 44px;
+        touch-action: none; /* its top edge is a drag handle */
+    }
+
+    .history-clear-btn {
+        padding: 0.5rem 1rem;
+    }
+
+    .history-item {
+        padding-top: 0.65rem;
+        padding-bottom: 0.65rem;
+    }
+
+    .history-btn {
+        min-height: 36px;
+        padding: 0.5rem;
+        font-size: 0.75rem;
+    }
+
+    .field-edit-btn {
+        min-height: 44px;
+        padding: 0.6rem 1rem;
+    }
+
+    .help-github-link {
+        padding: 0.5rem 0.75rem;
+        font-size: 0.75rem;
+    }
+
+    /* Wider grab strips for the pane dividers (tablets) */
+    .divider,
+    .history-divider {
+        width: 12px;
+        touch-action: none;
+    }
+
+    .metadata-content {
+        padding-bottom: 3.5rem; /* clears the taller history header */
+    }
+}
+
+/* ---- Phones: one pane at a time ---- */
+@media (max-width: 768px) {
+    .header {
+        padding-left: max(1rem, env(safe-area-inset-left));
+        padding-right: max(1rem, env(safe-area-inset-right));
+    }
+
+    .theme-toggle-wrapper {
+        left: max(1rem, env(safe-area-inset-left));
+    }
+
+    .help-button {
+        right: max(1rem, env(safe-area-inset-right));
+    }
+
+    .container {
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+    }
+
+    .container > .divider {
+        display: none;
+    }
+
+    /* !important: pane-resize.js sets inline flex-basis percentages */
+    .folders,
+    .files,
+    .metadata {
+        display: none;
+        flex: 1 1 100% !important;
+        min-width: 0;
+    }
+
+    body[data-mobile-pane="folders"] .folders,
+    body[data-mobile-pane="files"] .files,
+    body[data-mobile-pane="metadata"] .metadata {
+        display: flex;
+    }
+
+    /* Bottom tab bar */
+    .mobile-nav {
+        display: flex;
+        flex-shrink: 0;
+        position: relative;
+        z-index: 100;
+        background: var(--header-gradient, linear-gradient(180deg, #1a1a1a 0%, #141414 100%));
+        border-top: 1px solid var(--border-color);
+        padding-bottom: env(safe-area-inset-bottom);
+        padding-left: env(safe-area-inset-left);
+        padding-right: env(safe-area-inset-right);
+    }
+
+    .mobile-nav-btn {
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 52px;
+        padding: 6px 4px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        background: none;
+        border-radius: 0;
+        color: var(--text-muted);
+        font-size: 0.7rem;
+        font-weight: 500;
+        letter-spacing: 0.05em;
+    }
+
+    .mobile-nav-btn::before {
+        content: '';
+        position: absolute;
+        top: -1px;
+        left: 25%;
+        right: 25%;
+        height: 2px;
+        background: var(--accent-primary);
+        opacity: 0;
+        z-index: 1;
+    }
+
+    .mobile-nav-btn.active {
+        color: var(--accent-primary);
+    }
+
+    .mobile-nav-btn.active::before {
+        opacity: 1;
+    }
+
+    .mobile-nav-icon {
+        font-size: 1.15rem;
+        line-height: 1;
+        filter: saturate(0.4);
+        opacity: 0.75;
+    }
+
+    .mobile-nav-btn.active .mobile-nav-icon {
+        filter: none;
+        opacity: 1;
+    }
+
+    .mobile-nav-label {
+        white-space: nowrap;
+    }
+
+    .mobile-nav-count {
+        font-weight: 400;
+        opacity: 0.8;
+    }
+
+    /* The on-screen keyboard is up: hand the space to the form */
+    body.keyboard-open .mobile-nav,
+    body.keyboard-open .history-panel.collapsed {
+        display: none;
+    }
+
+    /* Lists */
+    .pane-header {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .tree-item-content > span:last-child,
+    .file-info {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    #file-list li {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    /* Tapping a row leaves this pane, so every row offers its play button */
+    #file-list li .play-button {
+        display: flex;
+    }
+
+    #file-list:empty::before {
+        content: 'Select a folder to see its files';
+        display: block;
+        text-align: center;
+        color: var(--text-muted);
+        margin-top: 4rem;
+        font-size: 0.95rem;
+        opacity: 0.7;
+    }
+
+    /* Metadata form */
+    .metadata-content {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .metadata-content h3 {
+        font-size: 1rem;
+        overflow-wrap: anywhere;
+    }
+
+    .filename-display {
+        max-width: 100%;
+    }
+
+    .filename-edit {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .filename-edit input {
+        flex: 1 1 100%;
+    }
+
+    .filename-save {
+        flex: 1;
+    }
+
+    /* The Apply controls drop below the field instead of squeezing it */
+    .form-group-with-button {
+        flex-wrap: wrap;
+    }
+
+    .form-group-with-button > .form-group-wrapper {
+        flex: 1 1 100%;
+        min-width: 0;
+    }
+
+    .apply-field-controls.visible {
+        flex: 1 1 100%;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    .folder-confirmation {
+        margin-left: 0;
+    }
+
+    .form-group-three-column {
+        gap: 0.5rem;
+    }
+
+    .grouped-apply-item {
+        flex-wrap: wrap;
+    }
+
+    .new-field-actions {
+        flex-wrap: wrap;
+    }
+
+    .new-field-actions .btn {
+        flex: 1 1 auto;
+    }
+
+    /* History: list above details, no drag handles */
+    .history-header {
+        padding-left: 1rem;
+        padding-right: 0.5rem;
+        touch-action: manipulation;
+    }
+
+    .history-panel.expanded .history-header::before,
+    .history-panel.expanded .history-header::after {
+        display: none;
+    }
+
+    .history-content {
+        flex-direction: column;
+    }
+
+    /* !important: history/manager.js sets inline flex-basis percentages */
+    .history-list,
+    .history-details {
+        flex: 1 1 50% !important;
+        min-height: 0;
+    }
+
+    .history-list {
+        border-right: none;
+        border-bottom: 1px solid var(--border-color);
+    }
+
+    .history-details {
+        padding: 0.75rem 1rem;
+    }
+
+    .history-item {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .history-divider {
+        display: none;
+    }
+
+    .history-detail-value,
+    .history-change-file,
+    .history-change-values {
+        overflow-wrap: anywhere;
+    }
+
+    .history-change-values {
+        flex-wrap: wrap;
+        gap: 0.25rem 0.5rem;
+    }
+
+    /* Dialogs */
+    .help-app-name {
+        padding-left: 3rem;
+        padding-right: 3rem; /* keeps the title clear of the close button */
+    }
+
+    .help-box {
+        max-height: 85vh;
+        max-height: 85dvh;
+    }
+
+    /* The long-text editor takes the whole screen */
+    .field-edit-box {
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: auto;
+        max-width: none;
+        max-height: none;
+        transform: none;
+        border: none;
+        border-radius: 0;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    .field-edit-header {
+        padding: 0.75rem 1rem;
+        overflow-wrap: anywhere;
+    }
+
+    .field-edit-content {
+        min-height: 0;
+    }
+
+    .field-edit-textarea {
+        min-height: 120px;
+    }
+
+    .field-edit-actions {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        padding: 0.75rem 1rem;
+    }
+
+    .field-edit-btn {
+        flex: 1 1 40%;
+    }
+}
+
+/* Folder search (folders filter) */
+.tree-item-content.filter-path > span:last-child {
+    opacity: 0.55;
+}
+
+.tree-empty {
+    padding: 0.75rem 1.25rem;
+    color: var(--text-muted);
+    font-size: 0.9rem;
 }

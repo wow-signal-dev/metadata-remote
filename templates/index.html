@@ -19,12 +19,18 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#1a1a1a" id="theme-color-meta">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="mdrm">
+    <meta name="format-detection" content="telephone=no">
     <title>mdrm</title>
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 </head>
-<body>
+<body data-mobile-pane="folders">
     <div class="header">
         <div class="theme-toggle-wrapper">
             <label class="theme-toggle" for="theme-switch" title="Toggle theme (Alt+T)" aria-label="Theme toggle" aria-keyshortcuts="Alt+T">
@@ -269,6 +275,22 @@
         </div>
     </div>
     
+    <!-- Pane switcher (shown only in the single-pane mobile layout) -->
+    <nav class="mobile-nav" id="mobile-nav" aria-label="Panes">
+        <button type="button" class="mobile-nav-btn active" data-pane="folders" aria-current="true">
+            <span class="mobile-nav-icon" aria-hidden="true">📁</span>
+            <span class="mobile-nav-label">Folders</span>
+        </button>
+        <button type="button" class="mobile-nav-btn" data-pane="files">
+            <span class="mobile-nav-icon" aria-hidden="true">🎵</span>
+            <span class="mobile-nav-label">Files <span class="mobile-nav-count" id="mobile-files-count"></span></span>
+        </button>
+        <button type="button" class="mobile-nav-btn" data-pane="metadata">
+            <span class="mobile-nav-icon" aria-hidden="true">✏️</span>
+            <span class="mobile-nav-label">Metadata</span>
+        </button>
+    </nav>
+
     <!-- Hidden audio player -->
     <audio id="audio-player"></audio>
 
@@ -278,11 +300,33 @@
         <button class="help-close" id="help-close">✕</button>
         
         <div class="help-app-name">
-            <h2>Metadata Remote (mdrm) v1.2.0</h2>
+            <h2>Metadata Remote (mdrm) v{{ version }}</h2>
         </div>
         
         <div class="help-content">
             <div class="help-sections-grid">
+                <div class="help-section help-section-touch">
+                    <h3 class="help-section-title">Touch</h3>
+                    <div class="help-shortcut-list">
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Open folder / file</span>
+                            <span class="help-keys"><span class="help-key">Tap</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Edit field</span>
+                            <span class="help-keys"><span class="help-key">Tap</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Rename folder</span>
+                            <span class="help-keys"><span class="help-key">Long-press</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Rename file</span>
+                            <span class="help-keys"><span class="help-key">Tap</span> its name</span>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="help-section">
                     <h3 class="help-section-title">Navigation</h3>
                     <div class="help-shortcut-list">
@@ -430,6 +474,7 @@
     <script src="{{ url_for('static', filename='js/ui/pane-resize.js') }}"></script>
     <script src="{{ url_for('static', filename='js/ui/filter-sort.js') }}"></script>
     <script src="{{ url_for('static', filename='js/ui/theme-toggle.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ui/mobile.js') }}"></script>
 
     <!-- Audio modules -->
     <script src="{{ url_for('static', filename='js/audio/player.js') }}"></script>

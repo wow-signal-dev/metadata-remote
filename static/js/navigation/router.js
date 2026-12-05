@@ -108,10 +108,14 @@ class KeyboardRouter {
         let pane = 'unknown';
         const activeElement = document.activeElement;
         
+        // For the folder and file lists the pane comes from State.focusedPane (the
+        // fallback below): the lists mark their current row with a class and do not
+        // hold DOM focus. Only the filter inputs and the metadata form are told
+        // apart by the focused element.
         if (activeElement) {
-            if (activeElement.closest('#folders-list') || activeElement.closest('#folders-filter')) {
+            if (activeElement.closest('#folders-filter')) {
                 pane = 'folders';
-            } else if (activeElement.closest('#files-list') || activeElement.closest('#files-filter')) {
+            } else if (activeElement.closest('#files-filter')) {
                 pane = 'files';
             } else if (activeElement.closest('#metadata-section')) {
                 pane = 'metadata';
@@ -124,14 +128,17 @@ class KeyboardRouter {
         }
 
         // Determine element type
-        const tagName = target.tagName.toLowerCase();
+        // The target is an element for real key presses; events dispatched on
+        // document or window have no tag name or class list
+        const tagName = (target.tagName || '').toLowerCase();
+        const targetClasses = target.classList ? Array.from(target.classList) : [];
         let elementType = tagName;
         
         if (tagName === 'input' || tagName === 'textarea') {
             elementType = 'input';
         } else if (tagName === 'button') {
             elementType = 'button';
-        } else if (target.classList.contains('list-item')) {
+        } else if (targetClasses.includes('list-item')) {
             elementType = 'list';
         } else if (tagName === 'div') {
             elementType = 'div';
@@ -142,7 +149,7 @@ class KeyboardRouter {
             elementType,
             elementId: target.id || null,
             tagName,
-            classList: Array.from(target.classList),
+            classList: targetClasses,
             hasModifier: {
                 ctrl: event.ctrlKey,
                 shift: event.shiftKey,

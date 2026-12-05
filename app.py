@@ -37,11 +37,12 @@ from dataclasses import dataclass, asdict
 from enum import Enum
 import subprocess
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.exceptions import HTTPException
 import signal
 import sys
 
 from config import (
-    MUSIC_DIR, OWNER_UID, OWNER_GID, PORT, HOST,
+    VERSION, MUSIC_DIR, OWNER_UID, OWNER_GID, PORT, HOST,
     AUDIO_EXTENSIONS, MIME_TYPES, FORMAT_METADATA_CONFIG,
     SHOW_HIDDEN_FILES,
     MAX_HISTORY_ITEMS, INFERENCE_CACHE_DURATION, 
@@ -58,8 +59,9 @@ from core.history import (
 )
 
 from core.inference import inference_engine
-from core.file_utils import validate_path, fix_file_ownership, get_file_format
-from core.metadata.normalizer import normalize_metadata_tags, get_metadata_field_mapping
+from core.file_utils import (
+    validate_path, is_within_music_dir, fix_file_ownership, get_file_format, describe_error
+)
 from core.metadata.reader import read_metadata, get_format_limitations
 from core.metadata.writer import apply_metadata_to_file
 from core.metadata.mutagen_handler import mutagen_handler
@@ -148,7 +150,7 @@ def sanitize_log_data(data):
 
 @app.route('/')
 def index():
-    return render_template('index.html')
+    return render_template('index.html', version=VERSION)
 
 @app.route('/health')
 def health_check():
@@ -156,7 +158,7 @@ def health_check():
     return jsonify({
         'status': 'healthy',
         'service': 'metadata-remote',
-        'version': '1.0.0',
+        'version': VERSION,
         'timestamp': datetime.now().isoformat()
     }), 200
 
@@ -169,64 +171,30 @@ def stream_audio(filepath):
         if not os.path.exists(file_path):
             return jsonify({'error': 'File not found'}), 404
         
-        file_size = os.path.getsize(file_path)
-        range_header = request.headers.get('range', None)
-        
-        # Prepare filename for Content-Disposition header
-        basename = os.path.basename(file_path)
-        safe_filename = basename.encode('ascii', 'ignore').decode('ascii')
-        utf8_filename = urllib.parse.quote(basename, safe='')
-        
         # Get MIME type
         ext = os.path.splitext(file_path.lower())[1]
         mimetype = MIME_TYPES.get(ext, 'audio/mpeg')
         
-        if range_header:
-            # Parse range header
-            byte_start = 0
-            byte_end = file_size - 1
-            
-            match = re.search(r'bytes=(\d+)-(\d*)', range_header)
-            if match:
-                byte_start = int(match.group(1))
-                if match.group(2):
-                    byte_end = int(match.group(2))
-            
-            # Generate partial content
-            def generate():
-                with open(file_path, 'rb') as f:
-                    f.seek(byte_start)
-                    remaining = byte_end - byte_start + 1
-                    chunk_size = 8192
-                    
-                    while remaining > 0:
-                        to_read = min(chunk_size, remaining)
-                        chunk = f.read(to_read)
-                        if not chunk:
-                            break
-                        remaining -= len(chunk)
-                        yield chunk
-            
-            return Response(
-                generate(),
-                status=206,
-                mimetype=mimetype,
-                headers={
-                    'Content-Range': f'bytes {byte_start}-{byte_end}/{file_size}',
-                    'Accept-Ranges': 'bytes',
-                    'Content-Length': str(byte_end - byte_start + 1),
-                    'Content-Disposition': f'inline; filename="{safe_filename}"; filename*=UTF-8\'\'{utf8_filename}'
-                }
-            )
-        else:
-            # Return full file
-            return send_file(file_path, mimetype=mimetype, as_attachment=False)
+        # send_file answers Range requests itself (conditional=True): it returns 206
+        # for a satisfiable range, clamps the end to the file size, supports suffix
+        # ranges, and returns 416 for an unsatisfiable or malformed range.
+        # download_name sets an inline Content-Disposition.
+        return send_file(
+            file_path,
+            mimetype=mimetype,
+            as_attachment=False,
+            download_name=os.path.basename(file_path),
+            conditional=True
+        )
             
     except ValueError:
         return jsonify({'error': 'Invalid path'}), 403
+    except HTTPException:
+        # Responses raised by send_file itself, e.g. 416 Range Not Satisfiable
+        raise
     except Exception as e:
         logger.error(f"Error streaming file {filepath}: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/stream/wav/<path:filepath>')
 def stream_wav_transcoded(filepath):
@@ -241,16 +209,32 @@ def stream_wav_transcoded(filepath):
         if not file_path.lower().endswith('.wv'):
             return jsonify({'error': 'Not a WavPack file'}), 400
             
-        # Use wvunpack to convert to WAV and stream
+        # Use wvunpack to convert to WAV and stream.
+        # stderr is discarded: an unread pipe would stall wvunpack once it fills.
         process = subprocess.Popen(
             ['wvunpack', '-q', file_path, '-o', '-'],
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE
+            stderr=subprocess.DEVNULL
         )
+        
+        def generate():
+            try:
+                while True:
+                    chunk = process.stdout.read(65536)
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                # Runs when the stream ends and when the client disconnects:
+                # stop wvunpack if it is still running and reap it
+                process.stdout.close()
+                if process.poll() is None:
+                    process.kill()
+                process.wait()
         
         # Stream the WAV output
         return Response(
-            process.stdout,
+            generate(),
             mimetype='audio/wav',
             headers={
                 'Accept-Ranges': 'none',
@@ -258,48 +242,136 @@ def stream_wav_transcoded(filepath):
             }
         )
         
+    except ValueError:
+        return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error transcoding WavPack file {filepath}: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
+
+def is_hidden_name(name):
+    """Whether a file or folder name is hidden from listings (dot-names, unless SHOW_HIDDEN_FILES is set)"""
+    return not SHOW_HIDDEN_FILES and name.startswith('.')
+
+# Most folders a folder search reports; a query matching more is cut off
+MAX_FOLDER_SEARCH_RESULTS = 500
+
+def make_folder_item(name, item_path, item_rel_path):
+    """Build the tree item of one folder"""
+    # The audio files the files pane would list for this folder
+    try:
+        audio_files = [
+            os.path.join(item_path, f)
+            for f in os.listdir(item_path)
+            if f.lower().endswith(AUDIO_EXTENSIONS)
+            and not is_hidden_name(f)
+            and os.path.isfile(os.path.join(item_path, f))
+        ]
+    except OSError:
+        # Unreadable folder: list it, without audio information
+        audio_files = []
+    
+    # Folder size - only immediate audio files, not recursive
+    folder_size = 0
+    for audio_file in audio_files:
+        try:
+            folder_size += os.path.getsize(audio_file)
+        except OSError:
+            pass
+    
+    try:
+        created = os.path.getctime(item_path)
+    except OSError:
+        created = 0
+    
+    return {
+        'name': name,
+        'path': item_rel_path,
+        'type': 'folder',
+        'hasAudio': bool(audio_files),
+        'created': created,
+        'size': folder_size
+    }
 
 def build_tree_items(path, rel_path=''):
     """Build tree items for a directory"""
     items = []
     try:
         for item in sorted(os.listdir(path)):
+            # Skip hidden folders unless configured to show them
+            if is_hidden_name(item):
+                continue
+            
             item_path = os.path.join(path, item)
             item_rel_path = os.path.join(rel_path, item) if rel_path else item
             
             if os.path.isdir(item_path):
-                # Check if folder contains audio files
-                has_audio = any(
-                    f.lower().endswith(AUDIO_EXTENSIONS)
-                    for f in os.listdir(item_path)
-                    if os.path.isfile(os.path.join(item_path, f))
-                )
+                # Skip links that lead out of the library: opening them would be refused
+                if not is_within_music_dir(item_path):
+                    continue
                 
-                # Calculate folder size (optional - can be expensive for large folders)
-                folder_size = 0
-                try:
-                    # Quick size calculation - only immediate audio files, not recursive
-                    for f in os.listdir(item_path):
-                        if os.path.isfile(os.path.join(item_path, f)) and f.lower().endswith(AUDIO_EXTENSIONS):
-                            folder_size += os.path.getsize(os.path.join(item_path, f))
-                except OSError:
-                    folder_size = 0
-                
-                items.append({
-                    'name': item,
-                    'path': item_rel_path,
-                    'type': 'folder',
-                    'hasAudio': has_audio,
-                    'created': os.path.getctime(item_path),
-                    'size': folder_size  # Add folder size
-                })
+                items.append(make_folder_item(item, item_path, item_rel_path))
     except PermissionError:
         pass
     
     return items
+
+def search_tree(query):
+    """Find every folder in the library whose name contains the query.
+    
+    Returns (tree, match_count, truncated). tree maps a folder path ('' for the
+    library root) to the tree items of those of its subfolders that match or
+    that lead to a match; each item carries 'match'. The same folders are
+    left out as in the folder tree: hidden ones (unless shown) and links that
+    lead out of the library.
+    """
+    needle = query.lower()
+    tree = {}
+    state = {'matches': 0, 'truncated': False}
+    visited = set()
+    
+    def walk(abs_dir, rel_dir):
+        # A link back to a folder already seen would otherwise loop
+        real_dir = os.path.realpath(abs_dir)
+        if real_dir in visited:
+            return False
+        visited.add(real_dir)
+        
+        try:
+            with os.scandir(abs_dir) as entries:
+                subfolders = sorted(
+                    (entry.name, entry.is_symlink())
+                    for entry in entries
+                    if not is_hidden_name(entry.name) and entry.is_dir()
+                )
+        except OSError:
+            return False
+        
+        kept = []
+        for name, is_link in subfolders:
+            item_path = os.path.join(abs_dir, name)
+            if is_link and not is_within_music_dir(item_path):
+                continue
+            item_rel_path = os.path.join(rel_dir, name) if rel_dir else name
+            
+            is_match = needle in name.lower()
+            if is_match and state['matches'] >= MAX_FOLDER_SEARCH_RESULTS:
+                state['truncated'] = True
+                is_match = False
+            if is_match:
+                state['matches'] += 1
+            
+            leads_to_match = walk(item_path, item_rel_path)
+            if is_match or leads_to_match:
+                folder_item = make_folder_item(name, item_path, item_rel_path)
+                folder_item['match'] = is_match
+                kept.append(folder_item)
+        
+        if kept:
+            tree[rel_dir] = kept
+        return bool(kept)
+    
+    walk(MUSIC_DIR, '')
+    return tree, state['matches'], state['truncated']
 
 @app.route('/tree/')
 @app.route('/tree/<path:subpath>')
@@ -318,7 +390,21 @@ def get_tree(subpath=''):
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error building tree: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
+
+@app.route('/tree-search')
+def search_folders():
+    """Search the whole library for folders whose name contains the query"""
+    query = request.args.get('q', '').strip()
+    if not query:
+        return jsonify({'tree': {}, 'matchCount': 0, 'truncated': False})
+    
+    try:
+        tree, match_count, truncated = search_tree(query)
+        return jsonify({'tree': tree, 'matchCount': match_count, 'truncated': truncated})
+    except Exception as e:
+        logger.error(f"Error searching folders: {e}")
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/files/<path:folder_path>')
 def get_files(folder_path):
@@ -334,11 +420,15 @@ def get_files(folder_path):
         # List files in the directory (not subdirectories)
         for filename in sorted(os.listdir(current_path)):
             # Skip hidden files unless configured to show them
-            if not SHOW_HIDDEN_FILES and filename.startswith('.'):
+            if is_hidden_name(filename):
                 continue
                 
             file_path = os.path.join(current_path, filename)
             if os.path.isfile(file_path) and filename.lower().endswith(AUDIO_EXTENSIONS):
+                # Skip links that lead out of the library: opening them would be refused
+                if not is_within_music_dir(file_path):
+                    continue
+                
                 rel_path = os.path.relpath(file_path, MUSIC_DIR)
                 
                 # Get file stats for date and size
@@ -365,7 +455,7 @@ def get_files(folder_path):
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error getting files: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/rename', methods=['POST'])
 def rename_file():
@@ -409,7 +499,7 @@ def rename_file():
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error renaming file: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/rename-folder', methods=['POST'])
 def rename_folder():
@@ -483,7 +573,7 @@ def rename_folder():
         elif e.errno == 28:  # No space left
             return jsonify({'error': 'Insufficient space'}), 507
         else:
-            return jsonify({'error': f'System error: {str(e)}'}), 500
+            return jsonify({'error': f'System error: {describe_error(e)}'}), 500
     except Exception as e:
         logger.error(f"Error renaming folder: {e}")
         return jsonify({'error': 'Internal server error'}), 500
@@ -536,7 +626,7 @@ def get_metadata(filename):
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error reading metadata for {filename}: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/metadata/<path:filename>', methods=['POST'])
 def set_metadata(filename):
@@ -558,7 +648,8 @@ def set_metadata(filename):
         # Process album art changes
         has_art_change, art_data, remove_art = process_album_art_change(filepath, data, current_metadata)
         
-        # Track individual metadata field changes
+        # Collect individual metadata field changes (recorded once the write has succeeded)
+        pending_actions = []
         for field, new_value in metadata_tags.items():
             old_value = current_metadata.get(field, '')
             # Normalize for comparison (space = empty)
@@ -568,8 +659,7 @@ def set_metadata(filename):
             if normalized_old != normalized_new:
                 # Determine action type
                 action_type = 'clear_field' if not normalized_new and normalized_old else 'metadata_change'
-                action = create_metadata_action(filepath, field, old_value, new_value, action_type)
-                history.add_action(action)
+                pending_actions.append(create_metadata_action(filepath, field, old_value, new_value, action_type))
         
         # Apply all changes
         if has_art_change:
@@ -579,13 +669,17 @@ def set_metadata(filename):
             # Just apply metadata changes without album art
             apply_metadata_to_file(filepath, metadata_tags)
         
+        # The write succeeded: record the field changes
+        for action in pending_actions:
+            history.add_action(action)
+        
         return jsonify({'status': 'success'})
         
     except ValueError:
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error setting metadata: {str(e)}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 
 @app.route('/metadata/<path:filename>/<field_id>', methods=['DELETE'])
@@ -623,39 +717,42 @@ def delete_metadata_field(filename, field_id):
             # For standard fields, get the value from current_metadata
             previous_value = current_metadata.get(field_id, '')
         
-        # Delete the field
-        success = mutagen_handler.delete_field(file_path, field_id)
+        # Delete the field (raises if the file cannot be written)
+        deleted = mutagen_handler.delete_field(file_path, field_id)
         
-        if success:
-            # Record in history
-            action = create_delete_field_action(file_path, field_id, previous_value)
-            history.add_action(action)
-            
+        if not deleted:
+            # The file does not contain this field: nothing was changed
             return jsonify({
-                'status': 'success',
-                'message': 'Field deleted successfully'
-            })
-        else:
-            return jsonify({
-                'status': 'error', 
-                'error': 'Failed to delete field'
-            }), 500
+                'status': 'error',
+                'error': 'Field not found'
+            }), 404
+        
+        # Record in history
+        action = create_delete_field_action(file_path, field_id, previous_value)
+        history.add_action(action)
+        
+        return jsonify({
+            'status': 'success',
+            'message': 'Field deleted successfully'
+        })
             
     except ValueError:
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error deleting metadata field: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/metadata/create-field', methods=['POST'])
 def create_custom_field():
-    """Create custom metadata fields with proper history tracking"""
+    """
+    Create a custom metadata field in one file, with history tracking.
+    Folder-wide creation goes through /apply-field-to-folder.
+    """
     data = request.json
     
     filepath = data.get('filepath')
     field_name = data.get('field_name')
     field_value = data.get('field_value', '')
-    apply_to_folder = data.get('apply_to_folder', False)
     
     
     # Validate inputs
@@ -676,173 +773,83 @@ def create_custom_field():
         return jsonify({'status': 'error', 'message': 'Invalid field name. Only alphanumeric characters, underscores, and spaces are allowed.'}), 400
     
     try:
-        if apply_to_folder:
-            # Batch processing
-            folder_path = os.path.dirname(os.path.join(MUSIC_DIR, filepath))
-            results = {
-                'status': 'success', 
-                'filesCreated': 0, 
-                'filesUpdated': 0, 
-                'errors': []
-            }
-            
-            # Collect files by operation type
-            files_to_create = []
-            files_to_update = []
-            create_values = {}
-            
-            # Get all audio files in folder
-            audio_files = []
-            for filename in os.listdir(folder_path):
-                file_path = os.path.join(folder_path, filename)
-                if os.path.isfile(file_path) and filename.lower().endswith(AUDIO_EXTENSIONS):
-                    audio_files.append(file_path)
-            
-            # Check each file and categorize
-            for file_path in audio_files:
-                try:
-                    # Check if field exists (case-insensitive for some formats)
-                    existing_metadata = mutagen_handler.read_existing_metadata(file_path)
-                    all_discovered = mutagen_handler.discover_all_metadata(file_path)
-                    
-                    field_exists = (field_name in existing_metadata or 
-                                  field_name.upper() in existing_metadata or
-                                  field_name in all_discovered or
-                                  field_name.upper() in all_discovered)
-                    
-                    # Determine appropriate value to write
-                    value_to_write = field_value
-                    if not value_to_write:
-                        from core.file_utils import get_file_format
-                        _, _, base_format = get_file_format(file_path)
-                        if base_format not in ['flac', 'ogg', 'opus']:
-                            value_to_write = ' '
-                    
-                    if field_exists:
-                        # Get existing value for history
-                        old_value = (existing_metadata.get(field_name) or 
-                                   existing_metadata.get(field_name.upper()) or
-                                   all_discovered.get(field_name, {}).get('value') or
-                                   all_discovered.get(field_name.upper(), {}).get('value') or '')
-                        
-                        # Track as update
-                        action = create_metadata_action(file_path, field_name, old_value, value_to_write)
-                        history.add_action(action)
-                        files_to_update.append(file_path)
-                    else:
-                        # Track for batch creation
-                        files_to_create.append(file_path)
-                        create_values[file_path] = value_to_write
-                    
-                    # Write the field
-                    success = mutagen_handler.write_custom_field(file_path, field_name, value_to_write)
-                    if success:
-                        if field_exists:
-                            results['filesUpdated'] += 1
-                        else:
-                            results['filesCreated'] += 1
-                    else:
-                        results['errors'].append(f"{os.path.basename(file_path)}: Failed to write field")
-                        
-                except Exception as e:
-                    results['errors'].append(f"{os.path.basename(file_path)}: {str(e)}")
-            
-            # Create batch history action for new fields
-            if files_to_create:
-                batch_action = create_batch_field_creation_action(files_to_create, field_name, create_values)
-                history.add_action(batch_action)
-            
-            # Determine overall status and message
-            total_processed = results['filesCreated'] + results['filesUpdated']
-            if total_processed == 0:
-                results['status'] = 'error'
-                results['message'] = 'No files were processed'
-            elif results['errors']:
-                results['status'] = 'partial'
-                results['message'] = f"Created in {results['filesCreated']} files, updated in {results['filesUpdated']} files, {len(results['errors'])} errors"
-            else:
-                results['message'] = f"Created in {results['filesCreated']} files, updated in {results['filesUpdated']} files"
-            
-            return jsonify(results)
-            
-        else:
-            # Single file processing
-            full_path = validate_path(os.path.join(MUSIC_DIR, filepath))
-            
-            # Check if field already exists
-            existing_metadata = mutagen_handler.read_existing_metadata(full_path)
-            all_discovered = mutagen_handler.discover_all_metadata(full_path)
-            
-            field_exists = (field_name in existing_metadata or 
-                          field_name.upper() in existing_metadata or
-                          field_name in all_discovered or
-                          field_name.upper() in all_discovered)
-            
-            
-            # Handle empty values appropriately
-            value_to_write = field_value
-            if not value_to_write:
+        # Single file processing
+        full_path = validate_path(os.path.join(MUSIC_DIR, filepath))
+        
+        # Check if field already exists
+        existing_metadata = mutagen_handler.read_existing_metadata(full_path)
+        all_discovered = mutagen_handler.discover_all_metadata(full_path)
+        
+        field_exists = (field_name in existing_metadata or 
+                      field_name.upper() in existing_metadata or
+                      field_name in all_discovered or
+                      field_name.upper() in all_discovered)
+        
+        
+        # Handle empty values appropriately
+        value_to_write = field_value
+        if not value_to_write:
+            from core.file_utils import get_file_format
+            _, _, base_format = get_file_format(full_path)
+            if base_format not in ['flac', 'ogg', 'opus']:
+                value_to_write = ' '
+        
+        # Write the field
+        success = mutagen_handler.write_custom_field(full_path, field_name, value_to_write)
+        
+        if success:
+            if field_exists:
+                # Track as update
+                old_value = (existing_metadata.get(field_name) or 
+                           existing_metadata.get(field_name.upper()) or
+                           all_discovered.get(field_name, {}).get('value') or
+                           all_discovered.get(field_name.upper(), {}).get('value') or '')
+                
+                # Determine the correct field identifier for history
+                history_field_name = field_name
                 from core.file_utils import get_file_format
                 _, _, base_format = get_file_format(full_path)
-                if base_format not in ['flac', 'ogg', 'opus']:
-                    value_to_write = ' '
-            
-            # Write the field
-            success = mutagen_handler.write_custom_field(full_path, field_name, value_to_write)
-            
-            if success:
-                if field_exists:
-                    # Track as update
-                    old_value = (existing_metadata.get(field_name) or 
-                               existing_metadata.get(field_name.upper()) or
-                               all_discovered.get(field_name, {}).get('value') or
-                               all_discovered.get(field_name.upper(), {}).get('value') or '')
-                    
-                    # Determine the correct field identifier for history
-                    history_field_name = field_name
-                    from core.file_utils import get_file_format
-                    _, _, base_format = get_file_format(full_path)
-                    if base_format in ['mp3', 'wav']:
-                        frame_id = mutagen_handler.normalize_field_name(field_name)
-                        if frame_id:
-                            history_field_name = frame_id
-                    
-                    action = create_metadata_action(full_path, history_field_name, old_value, value_to_write, 'metadata_change')
-                    history.add_action(action)
-                    
-                    return jsonify({
-                        'status': 'success',
-                        'message': f"Field '{field_name}' updated successfully"
-                    })
-                else:
-                    # Track as creation
-                    # Determine the correct field identifier for history
-                    history_field_name = field_name
-                    from core.file_utils import get_file_format
-                    _, _, base_format = get_file_format(full_path)
-                    if base_format in ['mp3', 'wav']:
-                        frame_id = mutagen_handler.normalize_field_name(field_name)
-                        if frame_id:
-                            history_field_name = frame_id
-                    
-                    action = create_field_creation_action(full_path, history_field_name, value_to_write)
-                    history.add_action(action)
-                    
-                    return jsonify({
-                        'status': 'success',
-                        'message': f"Field '{field_name}' created successfully"
-                    })
-            else:
-                return jsonify({
-                    'status': 'error',
-                    'message': 'Failed to create field'
-                }), 500
+                if base_format in ['mp3', 'wav']:
+                    frame_id = mutagen_handler.normalize_field_name(field_name)
+                    if frame_id:
+                        history_field_name = frame_id
                 
+                action = create_metadata_action(full_path, history_field_name, old_value, value_to_write, 'metadata_change')
+                history.add_action(action)
+                
+                return jsonify({
+                    'status': 'success',
+                    'message': f"Field '{field_name}' updated successfully"
+                })
+            else:
+                # Track as creation
+                # Determine the correct field identifier for history
+                history_field_name = field_name
+                from core.file_utils import get_file_format
+                _, _, base_format = get_file_format(full_path)
+                if base_format in ['mp3', 'wav']:
+                    frame_id = mutagen_handler.normalize_field_name(field_name)
+                    if frame_id:
+                        history_field_name = frame_id
+                
+                action = create_field_creation_action(full_path, history_field_name, value_to_write)
+                history.add_action(action)
+                
+                return jsonify({
+                    'status': 'success',
+                    'message': f"Field '{field_name}' created successfully"
+                })
+        else:
+            return jsonify({
+                'status': 'error',
+                'message': 'Failed to create field'
+            }), 500
+            
     except ValueError:
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error creating custom field: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/apply-art-to-folder', methods=['POST'])
 def apply_art_to_folder():
@@ -850,35 +857,42 @@ def apply_art_to_folder():
     data = request.json
     folder_path = data.get('folderPath', '')
     art_data = data.get('art')
-    
+
     if not art_data:
         return jsonify({'error': 'No album art provided'}), 400
+
+    try:
+        abs_folder_path = validate_path(os.path.join(MUSIC_DIR, folder_path) if folder_path else MUSIC_DIR)
     
-    # Get list of audio files
-    abs_folder_path = validate_path(os.path.join(MUSIC_DIR, folder_path) if folder_path else MUSIC_DIR)
-    audio_files = []
-    for filename in os.listdir(abs_folder_path):
-        file_path = os.path.join(abs_folder_path, filename)
-        if os.path.isfile(file_path) and filename.lower().endswith(AUDIO_EXTENSIONS):
-            audio_files.append(file_path)
+        # Collect the current album art of each file for history
+        audio_files = []
+        if os.path.isdir(abs_folder_path):
+            for filename in os.listdir(abs_folder_path):
+                file_path = os.path.join(abs_folder_path, filename)
+                if os.path.isfile(file_path) and filename.lower().endswith(AUDIO_EXTENSIONS):
+                    audio_files.append(file_path)
     
-    # Prepare for batch changes
-    file_changes = prepare_batch_album_art_change(folder_path, art_data, audio_files)
+        file_changes = prepare_batch_album_art_change(folder_path, art_data, audio_files)
     
-    def apply_art(file_path):
-        apply_metadata_to_file(file_path, {}, art_data)
+        def apply_art(file_path):
+            apply_metadata_to_file(file_path, {}, art_data)
     
-    # Use process_folder_files to handle the batch operation
-    response = process_folder_files(folder_path, apply_art, "updated with album art")
+        # A missing or empty folder is reported by process_folder_files
+        payload, status_code, succeeded = process_folder_files(folder_path, apply_art, "updated with album art")
     
-    # Check if it's a successful response by examining the response data
-    if response.status_code == 200:
-        response_data = response.get_json()
-        if response_data.get('status') in ['success', 'partial']:
-            # Record batch changes in history
+        # Record history for the files that were actually written
+        succeeded = set(succeeded)
+        file_changes = [change for change in file_changes if change[0] in succeeded]
+        if file_changes:
             record_batch_album_art_history(folder_path, art_data, file_changes)
     
-    return response
+        return jsonify(payload), status_code
+    
+    except ValueError:
+        return jsonify({'error': 'Invalid path'}), 403
+    except Exception as e:
+        logger.error(f"Error applying album art to folder: {e}")
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/apply-field-to-folder', methods=['POST'])
 def apply_field_to_folder():
@@ -891,85 +905,96 @@ def apply_field_to_folder():
     if not field:
         return jsonify({'error': 'No field specified'}), 400
     
-    # Collect current values and categorize files
-    file_changes = []
-    files_to_create = []
-    create_values = {}
-    abs_folder_path = validate_path(os.path.join(MUSIC_DIR, folder_path) if folder_path else MUSIC_DIR)
-    
-    for filename in os.listdir(abs_folder_path):
-        file_path = os.path.join(abs_folder_path, filename)
-        if os.path.isfile(file_path) and filename.lower().endswith(AUDIO_EXTENSIONS):
-            try:
-                # Check if field exists using both methods
-                existing_metadata = mutagen_handler.read_existing_metadata(file_path)
-                all_discovered = mutagen_handler.discover_all_metadata(file_path)
-                
-                # Check all case variations
-                field_lower = field.lower()
-                field_upper = field.upper()
-                
-                # For standard fields, check exact match
-                field_exists = (field in existing_metadata or 
-                              field_lower in existing_metadata or
-                              field_upper in existing_metadata or
-                              field in all_discovered or
-                              field_lower in all_discovered or
-                              field_upper in all_discovered)
-                
-                # For custom fields, also check format-specific representations with case variations
-                if not field_exists and field.lower() not in ['title', 'artist', 'album', 'albumartist', 'date', 'genre', 'track', 'disc', 'composer']:
-                    # Check if any discovered field matches case-insensitively
-                    for discovered_field in all_discovered.keys():
-                        # For format-specific fields, extract the actual field name
-                        actual_field_name = discovered_field
-                        if discovered_field.startswith('TXXX:'):
-                            actual_field_name = discovered_field[5:]
-                        elif discovered_field.startswith('WM/'):
-                            actual_field_name = discovered_field[3:]
-                        elif discovered_field.startswith('----:com.apple.iTunes:'):
-                            actual_field_name = discovered_field[22:]
-                        
-                        # Case-insensitive comparison
-                        if actual_field_name.lower() == field.lower():
-                            field_exists = True
-                            break
-                
-                if field_exists:
-                    # Get existing value for update tracking
-                    old_value = (existing_metadata.get(field) or 
-                               existing_metadata.get(field.upper()) or
-                               all_discovered.get(field, {}).get('value') or
-                               all_discovered.get(field.upper(), {}).get('value') or '')
-                    file_changes.append((file_path, old_value, value))
-                else:
-                    # Track for creation
-                    files_to_create.append(file_path)
-                    create_values[file_path] = value
-            except:
-                pass
-    
-    def apply_field(file_path):
-        apply_metadata_to_file(file_path, {field: value})
-    
-    response = process_folder_files(folder_path, apply_field, f"updated with {field}")
-    
-    # Check if it's a successful response by examining the response data
-    if response.status_code == 200:
-        response_data = response.get_json()
-        if response_data.get('status') in ['success', 'partial']:
-            # Add appropriate history actions
-            if file_changes:
-                # Add batch metadata action for updates
-                action = create_batch_metadata_action(folder_path, field, value, file_changes)
-                history.add_action(action)
-            
-            if files_to_create:
-                # Add batch field creation action for new fields
-                batch_action = create_batch_field_creation_action(files_to_create, field, create_values)
-                history.add_action(batch_action)
-    
-    return response
+    try:
+        # Collect current values and categorize files
+        file_changes = []
+        files_to_create = []
+        create_values = {}
+        abs_folder_path = validate_path(os.path.join(MUSIC_DIR, folder_path) if folder_path else MUSIC_DIR)
+        
+        # A missing folder is reported by process_folder_files below
+        filenames = os.listdir(abs_folder_path) if os.path.isdir(abs_folder_path) else []
+        
+        for filename in filenames:
+            file_path = os.path.join(abs_folder_path, filename)
+            if os.path.isfile(file_path) and filename.lower().endswith(AUDIO_EXTENSIONS):
+                try:
+                    # Check if field exists using both methods
+                    existing_metadata = mutagen_handler.read_existing_metadata(file_path)
+                    all_discovered = mutagen_handler.discover_all_metadata(file_path)
+                    
+                    # Check all case variations
+                    field_lower = field.lower()
+                    field_upper = field.upper()
+                    
+                    # For standard fields, check exact match
+                    field_exists = (field in existing_metadata or 
+                                  field_lower in existing_metadata or
+                                  field_upper in existing_metadata or
+                                  field in all_discovered or
+                                  field_lower in all_discovered or
+                                  field_upper in all_discovered)
+                    
+                    # For custom fields, also check format-specific representations with case variations
+                    if not field_exists and field.lower() not in ['title', 'artist', 'album', 'albumartist', 'date', 'genre', 'track', 'disc', 'composer']:
+                        # Check if any discovered field matches case-insensitively
+                        for discovered_field in all_discovered.keys():
+                            # For format-specific fields, extract the actual field name
+                            actual_field_name = discovered_field
+                            if discovered_field.startswith('TXXX:'):
+                                actual_field_name = discovered_field[5:]
+                            elif discovered_field.startswith('WM/'):
+                                actual_field_name = discovered_field[3:]
+                            elif discovered_field.startswith('----:com.apple.iTunes:'):
+                                actual_field_name = discovered_field[22:]
+                            
+                            # Case-insensitive comparison
+                            if actual_field_name.lower() == field.lower():
+                                field_exists = True
+                                break
+                    
+                    if field_exists:
+                        # Get existing value for update tracking
+                        old_value = (existing_metadata.get(field) or 
+                                   existing_metadata.get(field.upper()) or
+                                   all_discovered.get(field, {}).get('value') or
+                                   all_discovered.get(field.upper(), {}).get('value') or '')
+                        file_changes.append((file_path, old_value, value))
+                    else:
+                        # Track for creation
+                        files_to_create.append(file_path)
+                        create_values[file_path] = value
+                except Exception as e:
+                    logger.warning(f"Error pre-scanning {filename}: {str(e)}")
+        
+        def apply_field(file_path):
+            apply_metadata_to_file(file_path, {field: value})
+        
+        payload, status_code, succeeded = process_folder_files(folder_path, apply_field, f"updated with {field}")
+        
+        # Record history for the files that were actually written
+        succeeded = set(succeeded)
+        file_changes = [change for change in file_changes if change[0] in succeeded]
+        files_to_create = [file_path for file_path in files_to_create if file_path in succeeded]
+        
+        if file_changes:
+            # Add batch metadata action for updates
+            action = create_batch_metadata_action(folder_path, field, value, file_changes)
+            history.add_action(action)
+        
+        if files_to_create:
+            # Add batch field creation action for new fields
+            create_values = {file_path: create_values[file_path] for file_path in files_to_create}
+            batch_action = create_batch_field_creation_action(files_to_create, field, create_values)
+            history.add_action(batch_action)
+        
+        return jsonify(payload), status_code
+        
+    except ValueError:
+        return jsonify({'error': 'Invalid path'}), 403
+    except Exception as e:
+        logger.error(f"Error applying field to folder: {e}")
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/delete-field-from-folder', methods=['POST'])
 def delete_field_from_folder():
@@ -983,60 +1008,42 @@ def delete_field_from_folder():
     
     try:
         # Collect current values for history
-        file_changes = []
-        files_skipped = 0
+        old_values = {}
         abs_folder_path = validate_path(os.path.join(MUSIC_DIR, folder_path) if folder_path else MUSIC_DIR)
         
-        # Pre-scan files to check which have the field
-        for filename in os.listdir(abs_folder_path):
+        # A missing folder is reported by process_folder_files below
+        filenames = os.listdir(abs_folder_path) if os.path.isdir(abs_folder_path) else []
+        
+        for filename in filenames:
             file_path = os.path.join(abs_folder_path, filename)
             if os.path.isfile(file_path) and filename.lower().endswith(AUDIO_EXTENSIONS):
                 try:
-                    # Check file permissions first
-                    if not os.access(file_path, os.W_OK):
-                        raise PermissionError(f"No write permission for {filename}")
-                    
                     all_fields = mutagen_handler.get_all_fields(file_path)
                     metadata = mutagen_handler.read_metadata(file_path)
-                    
-                    # Check if field exists
-                    if field_id in all_fields or field_id in metadata:
-                        old_value = all_fields.get(field_id, {}).get('value', '') or metadata.get(field_id, '')
-                        file_changes.append((file_path, old_value))
-                    else:
-                        files_skipped += 1
-                except PermissionError:
-                    # Re-raise permission errors to be caught by process_folder_files
-                    raise
+                    old_values[file_path] = all_fields.get(field_id, {}).get('value', '') or metadata.get(field_id, '')
                 except Exception as e:
                     logger.warning(f"Error pre-scanning {filename}: {str(e)}")
-                    continue
         
-        # Process deletions
+        # Process deletions. delete_field returns False for a file that does not
+        # contain the field (counted as skipped) and raises if the file cannot be written.
         def delete_field_from_file(file_path):
             return mutagen_handler.delete_field(file_path, field_id)
         
-        response = process_folder_files(folder_path, delete_field_from_file, f"deleted field {field_id}")
+        payload, status_code, succeeded = process_folder_files(folder_path, delete_field_from_file, f"deleted field {field_id}")
         
-        # Add skipped files count to response
-        if response.status_code == 200:
-            response_data = response.get_json()
-            response_data['filesSkipped'] = files_skipped
-            
-            # Record in history if successful
-            if response_data.get('status') in ['success', 'partial'] and file_changes:
-                action = create_batch_delete_field_action(folder_path, field_id, file_changes)
-                history.add_action(action)
-            
-            return jsonify(response_data)
+        # Record history for the files the field was actually deleted from
+        file_changes = [(file_path, old_values.get(file_path, '')) for file_path in succeeded]
+        if file_changes:
+            action = create_batch_delete_field_action(folder_path, field_id, file_changes)
+            history.add_action(action)
         
-        return response
+        return jsonify(payload), status_code
         
     except ValueError:
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error in batch field deletion: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 # =================
 # HISTORY ENDPOINTS
@@ -1080,7 +1087,7 @@ def undo_action(action_id):
                 apply_metadata_to_file(filepath, {field: old_value})
                 files_updated += 1
             except Exception as e:
-                errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.BATCH_METADATA:
             # Undo batch metadata changes
@@ -1090,7 +1097,7 @@ def undo_action(action_id):
                     apply_metadata_to_file(filepath, {action.field: old_value})
                     files_updated += 1
                 except Exception as e:
-                    errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                    errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
 
         elif action.action_type in [ActionType.ALBUM_ART_CHANGE, ActionType.ALBUM_ART_DELETE]:
             # Undo album art change
@@ -1108,7 +1115,7 @@ def undo_action(action_id):
                     apply_metadata_to_file(filepath, {}, remove_art=True)
                 files_updated += 1
             except Exception as e:
-                errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.BATCH_ALBUM_ART:
             # Undo batch album art changes
@@ -1125,7 +1132,7 @@ def undo_action(action_id):
                         apply_metadata_to_file(filepath, {}, remove_art=True)
                     files_updated += 1
                 except Exception as e:
-                    errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                    errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.DELETE_FIELD:
             # Undo field deletion by restoring the field
@@ -1137,7 +1144,7 @@ def undo_action(action_id):
                 apply_metadata_to_file(filepath, {field: old_value})
                 files_updated += 1
             except Exception as e:
-                errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.BATCH_DELETE_FIELD:
             # Undo batch field deletion by restoring fields
@@ -1149,7 +1156,7 @@ def undo_action(action_id):
                         if success:
                             files_updated += 1
                 except Exception as e:
-                    errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                    errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.CREATE_FIELD:
             # Undo field creation by deleting the field
@@ -1163,7 +1170,7 @@ def undo_action(action_id):
                 else:
                     errors.append(f"{os.path.basename(filepath)}: Failed to delete field")
             except Exception as e:
-                errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.BATCH_CREATE_FIELD:
             # Undo batch field creation
@@ -1175,10 +1182,11 @@ def undo_action(action_id):
                     else:
                         errors.append(f"{os.path.basename(filepath)}: Failed to delete field")
                 except Exception as e:
-                    errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                    errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
 
-        # Mark as undone
-        action.is_undone = True
+        # Mark as undone only if something was actually undone
+        if files_updated > 0:
+            history.set_undone(action_id, True)
         
         # Return result
         response_data = {
@@ -1201,7 +1209,7 @@ def undo_action(action_id):
     
     except Exception as e:
         logger.error(f"Error undoing action {action_id}: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/history/<action_id>/redo', methods=['POST'])
 def redo_action(action_id):
@@ -1227,7 +1235,7 @@ def redo_action(action_id):
                 apply_metadata_to_file(filepath, {field: new_value})
                 files_updated += 1
             except Exception as e:
-                errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.BATCH_METADATA:
             # Redo batch metadata changes
@@ -1237,7 +1245,7 @@ def redo_action(action_id):
                     apply_metadata_to_file(filepath, {action.field: new_value})
                     files_updated += 1
                 except Exception as e:
-                    errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                    errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
 
         elif action.action_type in [ActionType.ALBUM_ART_CHANGE, ActionType.ALBUM_ART_DELETE]:
             # Redo album art change
@@ -1255,7 +1263,7 @@ def redo_action(action_id):
                     apply_metadata_to_file(filepath, {}, remove_art=True)
                 files_updated += 1
             except Exception as e:
-                errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.BATCH_ALBUM_ART:
             # Redo batch album art changes
@@ -1272,7 +1280,7 @@ def redo_action(action_id):
                         apply_metadata_to_file(filepath, {}, remove_art=True)
                     files_updated += 1
                 except Exception as e:
-                    errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                    errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.DELETE_FIELD:
             # Redo field deletion by deleting the field again
@@ -1283,7 +1291,7 @@ def redo_action(action_id):
                 mutagen_handler.delete_field(filepath, field)
                 files_updated += 1
             except Exception as e:
-                errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.BATCH_DELETE_FIELD:
             # Redo batch field deletion
@@ -1293,7 +1301,7 @@ def redo_action(action_id):
                     if success:
                         files_updated += 1
                 except Exception as e:
-                    errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                    errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.CREATE_FIELD:
             # Redo field creation
@@ -1317,7 +1325,7 @@ def redo_action(action_id):
                 else:
                     errors.append(f"{os.path.basename(filepath)}: Failed to recreate field")
             except Exception as e:
-                errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
         elif action.action_type == ActionType.BATCH_CREATE_FIELD:
             # Redo batch field creation
@@ -1340,10 +1348,11 @@ def redo_action(action_id):
                     else:
                         errors.append(f"{os.path.basename(filepath)}: Failed to recreate field")
                 except Exception as e:
-                    errors.append(f"{os.path.basename(filepath)}: {str(e)}")
+                    errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
 
-        # Mark as not undone
-        action.is_undone = False
+        # Mark as not undone only if something was actually redone
+        if files_updated > 0:
+            history.set_undone(action_id, False)
         
         # Return result
         response_data = {
@@ -1366,7 +1375,7 @@ def redo_action(action_id):
     
     except Exception as e:
         logger.error(f"Error redoing action {action_id}: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 @app.route('/history/clear', methods=['POST'])
 def clear_history():
@@ -1379,7 +1388,7 @@ def clear_history():
         })
     except Exception as e:
         logger.error(f"Error clearing history: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 # ==================
 # INFERENCE ENDPOINT
@@ -1429,7 +1438,7 @@ def infer_metadata_field(filename, field):
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
         logger.error(f"Error inferring metadata for {filename}/{field}: {e}")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': describe_error(e)}), 500
 
 # Enable template auto-reloading
 app.config['TEMPLATES_AUTO_RELOAD'] = True

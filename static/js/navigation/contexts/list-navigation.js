@@ -476,7 +476,7 @@
                     // Find folder data efficiently
                     const parentPath = folderPath.includes('/') ? 
                         folderPath.substring(0, folderPath.lastIndexOf('/')) : '';
-                    const folderData = State.treeData[parentPath]?.find(
+                    const folderData = window.MetadataRemote.Navigation.Tree.itemsFor(parentPath).find(
                         item => item.path === folderPath
                     );
                     

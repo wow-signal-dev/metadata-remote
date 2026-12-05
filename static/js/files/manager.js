@@ -222,6 +222,11 @@
                 // Update sort UI to reflect current state
                 this.updateSortUI();
                 
+                // Let other modules (e.g. the mobile layout) know the list is ready
+                document.dispatchEvent(new CustomEvent('mdrm:files-loaded', {
+                    detail: { path: folderPath, count: data.files.length }
+                }));
+                
             } catch (err) {
                 console.error('Error loading files:', err);
                 UIUtils.showStatus('Error loading files', 'error');
@@ -318,6 +323,12 @@
                 const li = document.createElement('li');
                 li.dataset.filepath = file.path;
                 
+                // The rows are new: keep the open file selected
+                if (file.path === State.currentFile) {
+                    li.classList.add('selected');
+                    State.selectedListItem = li;
+                }
+                
                 const fileInfo = document.createElement('div');
                 fileInfo.className = 'file-info';
                 
@@ -382,6 +393,9 @@
                 };
                 list.appendChild(li);
             });
+            
+            // The rows are new: restore the playing state of the track that is playing
+            AudioPlayer.syncPlayButtons();
         },
 
         /**
@@ -498,35 +512,6 @@
                 // Show format-specific warnings
                 if (formatLimitations.hasLimitedMetadata) {
                     UIUtils.showStatus(`Note: ${format.toUpperCase()} files have limited metadata support`, 'warning');
-                    
-                    // Disable unsupported fields
-                    if (data.supportedFields) {
-                        const allFields = ['title', 'artist', 'album', 'albumartist', 'date', 'genre', 'composer', 'track', 'disc'];
-                        allFields.forEach(field => {
-                            const input = document.getElementById(field);
-                            const controls = document.querySelector(`.apply-field-controls[data-field="${field}"]`);
-                            
-                            if (!input) {
-                                return;
-                            }
-                            
-                            if (!data.supportedFields.includes(field)) {
-                                input.disabled = true;
-                                input.style.opacity = '0.5';
-                                input.title = `${format.toUpperCase()} format does not support this field`;
-                                if (controls) {
-                                    controls.style.display = 'none';
-                                }
-                            } else {
-                                input.disabled = false;
-                                input.style.opacity = '1';
-                                input.title = '';
-                                if (controls) {
-                                    controls.style.display = '';
-                                }
-                            }
-                        });
-                    }
                 }
                 
                 // Handle album art
@@ -637,22 +622,32 @@
                 const result = await API.renameFile(State.currentFile, newName);
                 
                 if (result.status === 'success') {
+                    // The server may have changed the name (it appends the extension
+                    // when it was left out), so take the final name from its answer
+                    const finalName = result.newPath.split('/').pop();
                     State.currentFile = result.newPath;
-                    State.originalFilename = newName;
-                    document.getElementById('current-filename').textContent = newName;
-                    this.cancelFilenameEdit();
-                    showButtonStatus(button, 'Renamed!', 'success');
+                    State.originalFilename = finalName;
+                    document.getElementById('current-filename').textContent = finalName;
+                    document.getElementById('filename-input').value = finalName;
+                    showButtonStatus(button, 'Renamed!', 'success', 800);
                     loadFilesCallback(State.currentPath);
                     loadHistoryCallback();
                     
-                    // Restore focus to filename display after successful save
-                    document.getElementById('current-filename').focus();
+                    // Leave the edit row visible long enough for the status to be seen
+                    setTimeout(() => {
+                        // Another file may have been opened in the meantime
+                        if (State.currentFile !== result.newPath) return;
+                        this.cancelFilenameEdit();
+                        // Restore focus to filename display after successful save
+                        document.getElementById('current-filename').focus();
+                    }, 800);
                 } else {
                     showButtonStatus(button, result.error || 'Error', 'error');
                 }
             } catch (err) {
                 console.error('Error renaming file:', err);
-                showButtonStatus(button, 'Error', 'error');
+                // err.message is the server's reason ("File already exists", ...)
+                showButtonStatus(button, err.message || 'Error', 'error');
             }
             
             UIUtils.setFormEnabled(true);

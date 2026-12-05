@@ -46,8 +46,14 @@ def save_album_art_to_file(filepath, art_data=None, remove_art=False, metadata_t
         old_art_path = ''
         new_art_path = ''
         
+        # Read the current album art before it is replaced
+        current_art = extract_album_art(filepath) if track_history else None
+        
+        # Apply the changes (including any metadata)
+        apply_metadata_to_file(filepath, metadata_tags or {}, art_data, remove_art)
+        
+        # Record history only once the write has succeeded
         if track_history:
-            current_art = extract_album_art(filepath)
             # Save to history's temporary storage
             old_art_path = history.save_album_art(current_art) if current_art else ''
             new_art_path = history.save_album_art(art_data) if art_data else ''
@@ -63,9 +69,6 @@ def save_album_art_to_file(filepath, art_data=None, remove_art=False, metadata_t
             action.new_values[filepath] = new_art_path
             
             history.add_action(action)
-        
-        # Apply the changes (including any metadata)
-        apply_metadata_to_file(filepath, metadata_tags or {}, art_data, remove_art)
         
         logger.info(f"Successfully {'removed' if remove_art else 'updated'} album art for {filepath}")
         return True, old_art_path, new_art_path

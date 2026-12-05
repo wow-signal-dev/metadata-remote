@@ -270,7 +270,10 @@
             // Collect standard fields (only those that exist)
             standardFields.forEach(field => {
                 const input = document.getElementById(field);
-                if (input) {
+                // An oversized field is shown as a button and can only change through the
+                // modal editor, which saves on its own. It has no pending edit to collect,
+                // so it is left out and the file keeps its value.
+                if (input && input.tagName === 'INPUT') {
                     // Treat single space as empty to ensure consistency
                     data[field] = input.value === ' ' ? '' : input.value;
                 }
@@ -346,7 +349,8 @@
                 if (errorMessage.includes('Album art is not supported')) {
                     showButtonStatus(button, 'Album art not supported for this format', 'error', 5000);
                 } else {
-                    showButtonStatus(button, 'Error', 'error');
+                    // err.message is the server's reason ("Permission denied", ...)
+                    showButtonStatus(button, errorMessage || 'Error', 'error', 5000);
                 }
             }
             
@@ -524,7 +528,7 @@
                 }
             } catch (err) {
                 console.error(`Error saving ${field} to file:`, err);
-                showButtonStatus(button, 'Error saving field', 'error');
+                showButtonStatus(button, err.message || 'Error saving field', 'error');
             }
             
             button.disabled = false;
@@ -562,8 +566,10 @@
                 const normalizedValue = value === ' ' ? '' : value;
                 const result = await API.applyFieldToFolder(folderPath, field, normalizedValue);
                 
-                if (result.status === 'success') {
-                    showButtonStatus(button, `Applied to ${result.filesUpdated} files!`, 'success', 3000);
+                const outcome = UIUtils.describeFolderResult(result);
+                
+                if (outcome.ok) {
+                    showButtonStatus(button, outcome.message, outcome.type, 3000);
                     State.originalMetadata[field] = value;
                     setTimeout(() => {
                         this.hideFieldControls(field);
@@ -581,16 +587,34 @@
                             input.readOnly = true;
                         }
                     }
+                    
+                    // Some files failed, possibly this one: show what the file now
+                    // contains, once the status on the button has been seen
+                    if (outcome.partial) {
+                        const file = State.currentFile;
+                        setTimeout(() => this.reloadCurrentFile(file), 3000);
+                    }
                 } else {
                     showButtonStatus(button, result.error || 'Failed to apply to folder', 'error');
                 }
             } catch (err) {
                 console.error(`Error applying ${fieldLabel} to folder:`, err);
-                showButtonStatus(button, 'Error applying to folder', 'error');
+                showButtonStatus(button, err.message || 'Error applying to folder', 'error');
             }
             
             button.disabled = false;
             setFormEnabled(true);
+        },
+        
+        /**
+         * Reload the metadata of the current file from the server
+         * @param {string} [onlyIfFile] - Skip the reload if another file has been opened since
+         */
+        reloadCurrentFile(onlyIfFile) {
+            if (onlyIfFile && State.currentFile !== onlyIfFile) return;
+            if (State.currentFile && window.MetadataRemote.Files && window.MetadataRemote.Files.Manager) {
+                window.MetadataRemote.Files.Manager.loadFile(State.currentFile, State.selectedListItem);
+            }
         },
         
         /**
@@ -740,10 +764,12 @@
                     element.addEventListener('click', (e) => {
                         e.preventDefault();
                         if (window.MetadataRemote.Metadata.FieldEditModal) {
+                            // The button's data-value is kept current by the modal;
+                            // the value captured at render time goes stale after a save
                             const fieldInfo = {
                                 field_name: field,
                                 display_name: info.display,
-                                value: value,
+                                value: element.dataset.value,
                                 is_editable: true
                             };
                             window.MetadataRemote.Metadata.FieldEditModal.open(field, fieldInfo, element);
@@ -1270,9 +1296,10 @@
                 if (applyToFolder) {
                     const folderPath = State.currentFile.substring(0, State.currentFile.lastIndexOf('/'));
                     const result = await API.applyFieldToFolder(folderPath, fieldName, fieldValue);
+                    const outcome = UIUtils.describeFolderResult(result, 'Created field in');
                     
-                    if (result.status === 'success') {
-                        UIUtils.showStatus(`Created field in ${result.filesUpdated} files`, 'success');
+                    if (outcome.ok) {
+                        UIUtils.showStatus(outcome.message, outcome.type);
                         
                         // For folder creation, we still need to reload to show the field in current file
                         // This is acceptable as it's less frequent than deletion
@@ -1346,13 +1373,7 @@
                                 }
                             }
                             
-                            // Attach event listeners to the new field
-                            const newFieldInputs = dynamicFieldsContainer.querySelectorAll(`input[data-field="${fieldName}"]`);
-                            newFieldInputs.forEach(input => {
-                                if (input && !input.disabled) {
-                                    this.attachFieldEventListeners(input, fieldName);
-                                }
-                            });
+                            // renderDynamicField has already attached the field's event listeners
                         }
                         
                         // Update navigable elements
@@ -1723,9 +1744,6 @@
                 };
                 fieldName = fieldNames[fieldId] || fieldId;
             }
-            
-            // Truncate long field names
-            const truncatedName = fieldName.length > 20 ? fieldName.substring(0, 20) + '...' : fieldName;
             
             // Determine confirmation text based on field type
             const confirmText = isGroupedField ? 'Delete from:' : 'Delete field from:';

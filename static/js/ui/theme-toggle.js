@@ -18,7 +18,7 @@
 
 /**
  * Theme Toggle Module
- * Manages dark/light theme switching with session persistence
+ * Manages dark/light theme switching; the choice is remembered in localStorage
  */
 
 (function() {
@@ -71,26 +71,27 @@
         },
         
         /**
-         * Load theme from session storage
+         * Load theme from local storage
          */
         loadTheme() {
             try {
-                const savedTheme = sessionStorage.getItem(this.STORAGE_KEY);
+                const savedTheme = localStorage.getItem(this.STORAGE_KEY);
                 this.currentTheme = savedTheme || this.DARK_THEME;
             } catch (e) {
-                // Fallback if sessionStorage is not available
+                // Fallback if localStorage is not available
                 this.currentTheme = this.DARK_THEME;
             }
         },
         
         /**
-         * Save theme to session storage
+         * Save theme to local storage. The choice is kept across browser restarts,
+         * and other open tabs follow it through the 'storage' event.
          */
         saveTheme() {
             try {
-                sessionStorage.setItem(this.STORAGE_KEY, this.currentTheme);
+                localStorage.setItem(this.STORAGE_KEY, this.currentTheme);
             } catch (e) {
-                // Fail silently if sessionStorage is not available
+                // Fail silently if localStorage is not available
                 console.warn('Unable to save theme preference:', e);
             }
         },

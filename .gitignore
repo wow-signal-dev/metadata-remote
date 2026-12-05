@@ -2,3 +2,6 @@ venv/
 __pycache__/
 *.pyc
 .env
+
+# Internal working notes (not published)
+agent-info/

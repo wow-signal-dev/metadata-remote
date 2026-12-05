@@ -46,8 +46,15 @@
             files.style.flex = `0 0 ${State.savedPaneSizes.files}%`;
             metadata.style.flex = `1`;
 
-            divider1.addEventListener('mousedown', (e) => this.startResize(e, 'divider1'));
-            divider2.addEventListener('mousedown', (e) => this.startResize(e, 'divider2'));
+            // Bind the drag handlers once so they can be removed again
+            this._onResizeMove = this.handleResize.bind(this);
+            this._onResizeEnd = this.stopResize.bind(this);
+            this._onHistoryPaneMove = this.handleHistoryPaneResize.bind(this);
+            this._onHistoryPaneEnd = this.stopHistoryPaneResize.bind(this);
+
+            // Pointer events cover mouse, touch and pen
+            divider1.addEventListener('pointerdown', (e) => this.startResize(e, 'divider1'));
+            divider2.addEventListener('pointerdown', (e) => this.startResize(e, 'divider2'));
         },
 
         /**
@@ -74,8 +81,9 @@
             document.body.style.userSelect = 'none';
             document.body.style.cursor = 'col-resize';
 
-            document.addEventListener('mousemove', this.handleResize.bind(this));
-            document.addEventListener('mouseup', this.stopResize.bind(this));
+            document.addEventListener('pointermove', this._onResizeMove);
+            document.addEventListener('pointerup', this._onResizeEnd);
+            document.addEventListener('pointercancel', this._onResizeEnd);
         },
 
         /**
@@ -131,8 +139,9 @@
             State.savedPaneSizes.folders = (folders.offsetWidth / containerWidth) * 100;
             State.savedPaneSizes.files = (files.offsetWidth / containerWidth) * 100;
 
-            document.removeEventListener('mousemove', this.handleResize.bind(this));
-            document.removeEventListener('mouseup', this.stopResize.bind(this));
+            document.removeEventListener('pointermove', this._onResizeMove);
+            document.removeEventListener('pointerup', this._onResizeEnd);
+            document.removeEventListener('pointercancel', this._onResizeEnd);
 
             State.currentDivider = null;
         },
@@ -156,8 +165,9 @@
             document.body.style.userSelect = 'none';
             document.body.style.cursor = 'col-resize';
             
-            document.addEventListener('mousemove', this.handleHistoryPaneResize.bind(this));
-            document.addEventListener('mouseup', this.stopHistoryPaneResize.bind(this));
+            document.addEventListener('pointermove', this._onHistoryPaneMove);
+            document.addEventListener('pointerup', this._onHistoryPaneEnd);
+            document.addEventListener('pointercancel', this._onHistoryPaneEnd);
         },
         
         /**
@@ -199,8 +209,9 @@
             const historyList = document.querySelector('.history-list');
             State.historyListWidth = (historyList.offsetWidth / historyContent.offsetWidth) * 100;
             
-            document.removeEventListener('mousemove', this.handleHistoryPaneResize.bind(this));
-            document.removeEventListener('mouseup', this.stopHistoryPaneResize.bind(this));
+            document.removeEventListener('pointermove', this._onHistoryPaneMove);
+            document.removeEventListener('pointerup', this._onHistoryPaneEnd);
+            document.removeEventListener('pointercancel', this._onHistoryPaneEnd);
         },
         
         /**
@@ -214,12 +225,19 @@
             let startHeight = 0;
             let hasDragged = false;
             
-            // Handle both resize and click
-            historyHeader.addEventListener('mousedown', (e) => {
+            // The single-pane mobile layout has no resize zone: the whole header toggles
+            const mobileLayout = window.matchMedia('(max-width: 768px)');
+            const inResizeZone = (e, rect) => !mobileLayout.matches && e.clientY - rect.top <= 10;
+            
+            // Handle both resize and click (pointer events cover mouse, touch and pen)
+            historyHeader.addEventListener('pointerdown', (e) => {
+                // The Clear History button sits in the header but is not part of it
+                if (e.target.closest('.history-clear-btn')) return;
+                
                 const panel = document.getElementById('history-panel');
                 const isExpanded = panel.classList.contains('expanded');
                 const rect = historyHeader.getBoundingClientRect();
-                const isInResizeZone = e.clientY - rect.top <= 10;
+                const isInResizeZone = inResizeZone(e, rect);
                 
                 // Only allow resize if panel is expanded
                 if (isInResizeZone && isExpanded) {
@@ -264,8 +282,9 @@
                         historyHeader.classList.remove('resizing');
                         historyHeader.classList.remove('resize-hover');
                         
-                        document.removeEventListener('mousemove', handleMouseMove);
-                        document.removeEventListener('mouseup', handleMouseUp);
+                        document.removeEventListener('pointermove', handleMouseMove);
+                        document.removeEventListener('pointerup', handleMouseUp);
+                        document.removeEventListener('pointercancel', handleMouseUp);
                         
                         // Prevent the click if we were dragging
                         if (wasResizing && didDrag) {
@@ -274,17 +293,21 @@
                         }
                     };
                     
-                    document.addEventListener('mousemove', handleMouseMove);
-                    document.addEventListener('mouseup', handleMouseUp);
+                    document.addEventListener('pointermove', handleMouseMove);
+                    document.addEventListener('pointerup', handleMouseUp);
+                    document.addEventListener('pointercancel', handleMouseUp);
                 }
             });
             
             // Handle click separately
             historyHeader.addEventListener('click', (e) => {
+                // A click on the Clear History button must not also toggle the panel
+                if (e.target.closest('.history-clear-btn')) return;
+                
                 const panel = document.getElementById('history-panel');
                 const isExpanded = panel.classList.contains('expanded');
                 const rect = historyHeader.getBoundingClientRect();
-                const isInResizeZone = e.clientY - rect.top <= 10;
+                const isInResizeZone = inResizeZone(e, rect);
                 
                 // Only check resize zone if panel is expanded
                 if (!isExpanded || !isInResizeZone) {
@@ -300,7 +323,7 @@
                     const rect = historyHeader.getBoundingClientRect();
                     
                     // Only show resize cursor if panel is expanded and in resize zone
-                    if (e.clientY - rect.top <= 10 && isExpanded) {
+                    if (inResizeZone(e, rect) && isExpanded) {
                         historyHeader.style.cursor = 'ns-resize';
                         historyHeader.classList.add('resize-hover');
                     } else {
@@ -320,7 +343,7 @@
             // Initialize history pane divider
             const historyDivider = document.getElementById('history-divider');
             if (historyDivider) {
-                historyDivider.addEventListener('mousedown', (e) => this.startHistoryPaneResize(e));
+                historyDivider.addEventListener('pointerdown', (e) => this.startHistoryPaneResize(e));
             }
         }
     };

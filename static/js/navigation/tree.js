@@ -35,6 +35,12 @@
     let selectTreeItemCallback = null;
     let loadFilesCallback = null;
     
+    // Folder search (folders filter): pending timer, number of the latest request,
+    // and the folders that were open before the search replaced them
+    let folderSearchTimer = null;
+    let folderSearchRequest = 0;
+    let expandedBeforeSearch = null;
+    
     window.MetadataRemote.Navigation.Tree = {
         /**
          * Initialize the tree module with required callbacks
@@ -79,7 +85,7 @@
                 // Filter input handler
                 filterInput.addEventListener('input', (e) => {
                     State.foldersFilter = e.target.value;
-                    this.rebuildTree();
+                    this.applyFoldersFilter();
                 });
             }
             
@@ -142,17 +148,71 @@
         },
         
         /**
-         * Filter tree items based on filter text
-         * @param {Array} items - Items to filter
-         * @param {string} filterText - Filter text
-         * @returns {Array} Filtered items
+         * The subfolders to show under a folder ('' for the root).
+         * While a folder search is shown, a folder that matches or leads to a match
+         * lists only its matching branches; any other folder lists all its subfolders.
+         * @param {string} path - Folder path
+         * @returns {Array} Tree items
          */
-        filterTreeItems(items, filterText) {
-            if (!filterText) return items;
-            const lower = filterText.toLowerCase();
-            return items.filter(item => 
-                item.name.toLowerCase().includes(lower)
-            );
+        itemsFor(path) {
+            const search = State.folderSearch;
+            if (search) {
+                if (search.tree[path]) return search.tree[path];
+                return path === '' ? [] : (State.treeData[path] || []);
+            }
+            return State.treeData[path] || [];
+        },
+        
+        /**
+         * React to a change of the folders filter text: search the whole library
+         * (after a short pause in typing), or go back to the normal tree when the text is empty.
+         */
+        applyFoldersFilter() {
+            clearTimeout(folderSearchTimer);
+            
+            if (!State.foldersFilter.trim()) {
+                folderSearchRequest++;  // drop the answer of a search still under way
+                if (State.folderSearch) {
+                    State.folderSearch = null;
+                    State.expandedFolders = expandedBeforeSearch || new Set();
+                    expandedBeforeSearch = null;
+                    this.rebuildTree();
+                }
+                return;
+            }
+            
+            folderSearchTimer = setTimeout(() => this.runFolderSearch(), 250);
+        },
+        
+        /**
+         * Search the library for the current filter text and show the result
+         */
+        async runFolderSearch() {
+            const query = State.foldersFilter.trim();
+            if (!query) return;
+            
+            const request = ++folderSearchRequest;
+            try {
+                const data = await API.searchFolders(query);
+                if (request !== folderSearchRequest) return;  // a newer search has started
+                
+                if (!State.folderSearch) {
+                    expandedBeforeSearch = new Set(State.expandedFolders);
+                }
+                State.folderSearch = {
+                    query,
+                    tree: data.tree || {},
+                    matchCount: data.matchCount || 0,
+                    truncated: !!data.truncated
+                };
+                // Open every folder that leads to a match
+                State.expandedFolders = new Set(Object.keys(State.folderSearch.tree).filter(path => path !== ''));
+                this.rebuildTree();
+            } catch (err) {
+                if (request !== folderSearchRequest) return;
+                console.error('Error searching folders:', err);
+                UIUtils.showStatus(err.message || 'Error searching folders', 'error');
+            }
         },
         
         /**
@@ -182,9 +242,7 @@
             const tree = document.getElementById('folder-tree');
             tree.innerHTML = '';
             
-            // Apply filtering first
-            const filteredItems = this.filterTreeItems(State.treeData[''] || [], State.foldersFilter);
-            const sortedItems = this.sortItems(filteredItems);
+            const sortedItems = this.sortItems(this.itemsFor(''));
             
             let folderCount = 0;
             sortedItems.forEach(item => {
@@ -194,8 +252,19 @@
                 }
             });
             
-            // Update folder count in the header
-            document.getElementById('folder-count').textContent = `(${folderCount})`;
+            // Update folder count in the header: top-level folders, or matches while searching
+            const search = State.folderSearch;
+            if (search) {
+                document.getElementById('folder-count').textContent = `(${search.matchCount}${search.truncated ? '+' : ''})`;
+                if (search.matchCount === 0) {
+                    const empty = document.createElement('div');
+                    empty.className = 'tree-empty';
+                    empty.textContent = 'No matching folders';
+                    tree.appendChild(empty);
+                }
+            } else {
+                document.getElementById('folder-count').textContent = `(${folderCount})`;
+            }
             
             // Auto-select the first folder on initial load
             const firstTreeItem = tree.querySelector('.tree-item');
@@ -215,9 +284,9 @@
             
             State.expandedFolders.forEach(path => {
                 const element = document.querySelector(`[data-path="${path}"]`);
-                if (element && State.treeData[path]) {
+                if (element) {
                     const children = element.querySelector('.tree-children');
-                    if (children && State.treeData[path].length > 0) {
+                    if (children && this.itemsFor(path).length > 0) {
                         this.rebuildChildren(path, children, this.getLevel(path) + 1);
                         children.classList.add('expanded');
                         // Update folder icon
@@ -257,9 +326,7 @@
         rebuildChildren(path, container, level) {
             container.innerHTML = '';
             
-            // Apply filtering first
-            const filteredItems = this.filterTreeItems(State.treeData[path] || [], State.foldersFilter);
-            const sortedItems = this.sortItems(filteredItems);
+            const sortedItems = this.sortItems(this.itemsFor(path));
             
             sortedItems.forEach(item => {
                 if (item.type === 'folder') {
@@ -281,6 +348,10 @@
             
             const content = document.createElement('div');
             content.className = 'tree-item-content';
+            // In a folder search, a folder shown only because it leads to a match is toned down
+            if (State.folderSearch && item.match === false) {
+                content.classList.add('filter-path');
+            }
             content.style.paddingLeft = `${level * 1.5 + 1.25}rem`;
             
             const icon = document.createElement('span');
@@ -309,10 +380,13 @@
                 
                 const isExpanded = children.classList.contains('expanded');
                 
+                // Fetch the subfolders when they are not shown yet, and also when a
+                // folder search drew this folder before its own data was fetched
+                if ((!isExpanded && children.children.length === 0) || !State.treeData[item.path]) {
+                    this.loadTreeChildren(item.path, children, level + 1);
+                }
+                
                 if (!isExpanded) {
-                    if (children.children.length === 0) {
-                        this.loadTreeChildren(item.path, children, level + 1);
-                    }
                     children.classList.add('expanded');
                     State.expandedFolders.add(item.path);
                     icon.innerHTML = '📂';
@@ -330,10 +404,8 @@
                 this.startFolderRename(div, item);
             };
             
-            if (State.treeData[item.path] && State.treeData[item.path].length > 0 && State.expandedFolders.has(item.path)) {
-                // Apply filtering to children
-                const filteredChildren = this.filterTreeItems(State.treeData[item.path], State.foldersFilter);
-                const sortedItems = this.sortItems(filteredChildren);
+            if (State.expandedFolders.has(item.path) && this.itemsFor(item.path).length > 0) {
+                const sortedItems = this.sortItems(this.itemsFor(item.path));
                 sortedItems.forEach(child => {
                     if (child.type === 'folder') {
                         children.appendChild(this.createTreeItem(child, level + 1));
@@ -357,9 +429,9 @@
                 const data = await API.loadTreeChildren(path);
                 State.treeData[path] = data.items;
                 
-                // Apply filtering
-                const filteredItems = this.filterTreeItems(data.items, State.foldersFilter);
-                const sortedItems = this.sortItems(filteredItems);
+                // Draw the subfolders afresh (they may already be shown by a folder search)
+                container.innerHTML = '';
+                const sortedItems = this.sortItems(this.itemsFor(path));
                 
                 sortedItems.forEach(item => {
                     if (item.type === 'folder') {
@@ -502,6 +574,11 @@
             editContainer.appendChild(saveBtn);
             editContainer.appendChild(cancelBtn);
             
+            // Clicks on the rename controls must not reach the folder row,
+            // which would select it and toggle its expansion
+            editContainer.onclick = (e) => e.stopPropagation();
+            editContainer.ondblclick = (e) => e.stopPropagation();
+            
             // Insert after the icon
             const icon = content.querySelector('.tree-icon');
             icon.insertAdjacentElement('afterend', editContainer);
@@ -608,7 +685,9 @@
                     console.error('Error renaming folder:', error);
                     const ButtonStatus = window.MetadataRemote.UI.ButtonStatus;
                     if (ButtonStatus) {
-                        ButtonStatus.showButtonStatus(saveBtn, 'Network error', 'error', 3000);
+                        // error.message is the server's reason ("Folder already exists", ...)
+                        // or "Network error" when no response arrived
+                        ButtonStatus.showButtonStatus(saveBtn, error.message || 'Error', 'error', 3000);
                     }
                     // Re-enable controls
                     input.disabled = false;
@@ -728,6 +807,11 @@
             
             // Update DOM elements
             this.updateDOMPaths(oldPath, newPath);
+            
+            // A folder search on screen still holds the old name and paths
+            if (State.folderSearch) {
+                this.runFolderSearch();
+            }
             
             // Reload files if current folder was affected
             if (State.currentPath === newPath || 

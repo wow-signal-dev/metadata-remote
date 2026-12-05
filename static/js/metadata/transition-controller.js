@@ -255,6 +255,8 @@
             button.addEventListener('click', (e) => {
                 e.preventDefault();
                 if (window.MetadataRemote.Metadata.FieldEditModal) {
+                    // The button's data-value is kept current by the modal
+                    fieldInfo.value = button.dataset.value;
                     window.MetadataRemote.Metadata.FieldEditModal.open(fieldId, fieldInfo, button);
                 }
             });

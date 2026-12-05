@@ -28,7 +28,7 @@ Feature requests are welcome! Please:
 ### Prerequisites
 - Python 3.11+
 - Docker and Docker Compose
-- FFmpeg installed locally (for development)
+- WavPack tools (`wvunpack`) installed locally, only needed to play WavPack files
 
 ### Local Development
 1. **Clone the repository:**
@@ -41,7 +41,7 @@ Feature requests are welcome! Please:
    ```bash
    python -m venv venv
    source venv/bin/activate  # On Windows: venv\Scripts\activate
-   pip install flask
+   pip install -r requirements.txt
    ```
 
 3. **Set environment variable:**
@@ -57,9 +57,11 @@ Feature requests are welcome! Please:
 5. **Access at:** `http://localhost:8338`
 
 ### Docker Development
+`docker-compose.yml` pulls the published image. To build from your working copy, use `docker-compose.local.yml` (edit its volume paths first):
 ```bash
-docker-compose up --build
+docker-compose -f docker-compose.local.yml up --build
 ```
+The application code is copied into the image, so rebuild after every change.
 
 ## Code Guidelines
 
@@ -76,10 +78,12 @@ docker-compose up --build
 - Add comments for complex UI interactions
 - Maintain keyboard navigation support
 - Keep the interface responsive
+- Keep features usable by touch: nothing may depend on hover or double-click alone (see `static/js/ui/mobile.js`)
 
 ### HTML/CSS
 - Semantic HTML structure
-- Maintain dark theme consistency
+- Maintain consistency in both the dark and the light theme
+- Check new UI in the phone layout (screens up to 768px wide) and keep touch targets finger-sized
 - Ensure accessibility (focus indicators, semantic markup)
 - Keep CSS organized and well-commented
 
@@ -98,6 +102,7 @@ docker-compose up --build
    - Test with both MP3 and FLAC files
    - Verify Docker deployment works
    - Check keyboard navigation still works
+   - Check the phone layout and touch input (browser device emulation, or a real phone)
 
 4. **Commit with clear messages:**
    ```bash
@@ -123,7 +128,7 @@ Help is especially welcome in these areas:
 - **Additional audio formats** (AIFF, APE support)
 - **Performance improvements** for large libraries
 - **Better error handling** and user feedback
-- **Mobile interface** improvements
+- **Mobile testing** on real iOS and Android devices, and further mobile interface improvements
 
 ### Medium Priority
 - **Folder monitoring** for new files
@@ -154,7 +159,10 @@ Currently testing is manual. Help setting up automated testing would be apprecia
 - [ ] Album art upload and application
 - [ ] File renaming functionality
 - [ ] Keyboard navigation
-- [ ] Docker deployment
+- [ ] Phone layout: tab bar, tap-through from folder to file to metadata, Back button
+- [ ] Touch: tap a field to edit, long-press a folder to rename
+- [ ] Light and dark themes
+- [ ] Docker deployment (container reports healthy)
 
 ## Questions?
 

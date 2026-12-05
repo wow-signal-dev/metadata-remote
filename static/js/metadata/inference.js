@@ -30,6 +30,9 @@
     const State = window.MetadataRemote.State;
     const API = window.MetadataRemote.API;
     
+    // Fields the inference endpoint (/infer/<file>/<field>) accepts
+    const INFERABLE_FIELDS = ['title', 'artist', 'album', 'albumartist', 'date', 'genre', 'track', 'disc', 'composer'];
+    
     window.MetadataRemote.Metadata.Inference = {
         /**
          * Setup inference handlers for all metadata fields
@@ -84,6 +87,10 @@
          * @param {string} field - Field name to show suggestions for
          */
         async showInferenceSuggestions(field) {
+            // The server can only infer the standard fields. Custom fields are passed
+            // here by element ID ("dynamic-..."); there is nothing to suggest for them.
+            if (!INFERABLE_FIELDS.includes(field)) return;
+            
             if (State.inferenceActive[field]) return;
             
             const loading = document.getElementById(`${field}-loading`);

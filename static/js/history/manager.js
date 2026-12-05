@@ -295,38 +295,6 @@
                 detailsContainer.appendChild(changesSection);
             }
             
-            // Special handling for file rename
-            if (details.action_type === 'file_rename') {
-                const renameSection = document.createElement('div');
-                renameSection.className = 'history-detail-section';
-                const renameLabel = document.createElement('div');
-                renameLabel.className = 'history-detail-label';
-                renameLabel.textContent = 'Rename Details';
-                renameSection.appendChild(renameLabel);
-                
-                const renameValues = document.createElement('div');
-                renameValues.className = 'history-change-values';
-                
-                const oldSpan = document.createElement('span');
-                oldSpan.className = 'history-change-old';
-                oldSpan.textContent = details.old_name;
-                
-                const arrow = document.createElement('span');
-                arrow.className = 'history-change-arrow';
-                arrow.textContent = ' → ';
-                
-                const newSpan = document.createElement('span');
-                newSpan.className = 'history-change-new';
-                newSpan.textContent = details.new_name;
-                
-                renameValues.appendChild(oldSpan);
-                renameValues.appendChild(arrow);
-                renameValues.appendChild(newSpan);
-                
-                renameSection.appendChild(renameValues);
-                detailsContainer.appendChild(renameSection);
-            }
-            
             // Album art changes
             if (details.action_type === 'album_art_change' || details.action_type === 'album_art_delete') {
                 const artSection = document.createElement('div');
@@ -373,33 +341,18 @@
                 const result = await API.undoAction(State.selectedHistoryAction);
                 
                 if (result.status === 'success' || result.status === 'partial') {
-                    showStatusCallback(`Undo successful! ${result.filesUpdated} file(s) reverted.`, 'success');
+                    if (result.status === 'partial') {
+                        console.warn('Undo finished with errors:', result.errors);
+                        showStatusCallback(`Undo partly done: ${result.filesUpdated} file(s) reverted, ${(result.errors || []).length} failed.`, 'warning');
+                    } else {
+                        showStatusCallback(`Undo successful! ${result.filesUpdated} file(s) reverted.`, 'success');
+                    }
                     
                     // Always reload the file list
                     await loadFilesCallback(currentPathBefore);
                     
-                    // Handle file updates based on action type
-                    if (result.newPath && actionDetails.action_type === 'file_rename') {
-                        // Use the newPath provided by the backend
-                        
-                        State.currentFile = result.newPath;
-                        State.originalFilename = result.newPath.split('/').pop();
-                        document.getElementById('current-filename').textContent = State.originalFilename;
-                        
-                        // Reload metadata after a short delay
-                        setTimeout(async () => {
-                            const listItem = document.querySelector(`#file-list li[data-filepath="${result.newPath}"]`);
-                            if (listItem) {
-                                await loadFileCallback(result.newPath, listItem);
-                            } else {
-                                // Create temporary item if not found
-                                const tempItem = document.createElement('li');
-                                tempItem.dataset.filepath = result.newPath;
-                                await loadFileCallback(result.newPath, tempItem);
-                            }
-                        }, 100);
-                    } else if (currentFileBefore) {
-                        // For non-rename actions, just reload the current file
+                    // Reload the current file to show its restored state
+                    if (currentFileBefore) {
                         const listItem = document.querySelector(`#file-list li[data-filepath="${currentFileBefore}"]`);
                         if (listItem) {
                             await loadFileCallback(currentFileBefore, listItem);
@@ -431,7 +384,7 @@
                 }
             } catch (err) {
                 console.error('Error undoing action:', err);
-                showStatusCallback('Error undoing action', 'error');
+                showStatusCallback(this.describeActionError(err, 'Error undoing action'), 'error');
             } finally {
                 // Clear processing state
                 State.processingUndoActionId = null;
@@ -462,33 +415,18 @@
                 const result = await API.redoAction(State.selectedHistoryAction);
                 
                 if (result.status === 'success' || result.status === 'partial') {
-                    showStatusCallback(`Redo successful! ${result.filesUpdated} file(s) updated.`, 'success');
+                    if (result.status === 'partial') {
+                        console.warn('Redo finished with errors:', result.errors);
+                        showStatusCallback(`Redo partly done: ${result.filesUpdated} file(s) updated, ${(result.errors || []).length} failed.`, 'warning');
+                    } else {
+                        showStatusCallback(`Redo successful! ${result.filesUpdated} file(s) updated.`, 'success');
+                    }
                     
                     // Always reload the file list
                     await loadFilesCallback(currentPathBefore);
                     
-                    // Handle file updates based on action type
-                    if (result.newPath && actionDetails.action_type === 'file_rename') {
-                        // Use the newPath provided by the backend
-                        
-                        State.currentFile = result.newPath;
-                        State.originalFilename = result.newPath.split('/').pop();
-                        document.getElementById('current-filename').textContent = State.originalFilename;
-                        
-                        // Reload metadata after a short delay
-                        setTimeout(async () => {
-                            const listItem = document.querySelector(`#file-list li[data-filepath="${result.newPath}"]`);
-                            if (listItem) {
-                                await loadFileCallback(result.newPath, listItem);
-                            } else {
-                                // Create temporary item if not found
-                                const tempItem = document.createElement('li');
-                                tempItem.dataset.filepath = result.newPath;
-                                await loadFileCallback(result.newPath, tempItem);
-                            }
-                        }, 100);
-                    } else if (currentFileBefore) {
-                        // For non-rename actions, just reload the current file
+                    // Reload the current file to show its restored state
+                    if (currentFileBefore) {
                         const listItem = document.querySelector(`#file-list li[data-filepath="${currentFileBefore}"]`);
                         if (listItem) {
                             await loadFileCallback(currentFileBefore, listItem);
@@ -520,12 +458,24 @@
                 }
             } catch (err) {
                 console.error('Error redoing action:', err);
-                showStatusCallback('Error redoing action', 'error');
+                showStatusCallback(this.describeActionError(err, 'Error redoing action'), 'error');
             } finally {
                 // Clear processing state
                 State.processingRedoActionId = null;
                 this.updateHistoryList(); // Re-render to clear processing state
             }
+        },
+        
+        /**
+         * Build the message for a failed undo or redo from the server's answer
+         * @param {Error} err - Error thrown by API.call
+         * @param {string} fallback - Message to use when the server gave none
+         * @returns {string} Message for the user
+         */
+        describeActionError(err, fallback) {
+            const message = err.message || fallback;
+            const details = err.data && err.data.errors;
+            return details && details.length ? `${message}: ${details[0]}` : message;
         },
         
         /**

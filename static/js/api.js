@@ -33,17 +33,38 @@ window.MetadataRemote.API = {
      * @returns {Promise} Response data
      */
     async call(url, options = {}) {
+        let response;
         try {
-            const response = await fetch(url, options);
-            if (!response.ok) {
-                const data = await response.json();
-                throw new Error(data.message || data.error || 'Request failed');
-            }
-            return await response.json();
+            response = await fetch(url, options);
         } catch (error) {
+            // fetch() only rejects when no response arrived (server unreachable, request aborted)
+            console.error(`API error for ${url}:`, error);
+            if (error.name === 'AbortError') {
+                throw error;
+            }
+            const networkError = new Error('Network error');
+            networkError.isNetworkError = true;
+            throw networkError;
+        }
+        
+        if (!response.ok) {
+            // The body carries the server's message when it is JSON; a proxy or crash page is not
+            let data = null;
+            try {
+                data = await response.json();
+            } catch (parseError) {
+                data = null;
+            }
+            const error = new Error(
+                (data && (data.message || data.error)) || `Request failed (${response.status})`
+            );
+            error.status = response.status;
+            error.data = data;
             console.error(`API error for ${url}:`, error);
             throw error;
         }
+        
+        return await response.json();
     },
     
     // Tree and folder operations
@@ -53,6 +74,10 @@ window.MetadataRemote.API = {
     
     async loadTreeChildren(path) {
         return this.call(`/tree/${encodeURIComponent(path)}`);
+    },
+    
+    async searchFolders(query) {
+        return this.call(`/tree-search?q=${encodeURIComponent(query)}`);
     },
     
     async loadFiles(folderPath) {
@@ -120,10 +145,6 @@ window.MetadataRemote.API = {
     },
     
     // Inference operations
-    async inferField(filepath, field) {
-        return this.call(`/infer/${encodeURIComponent(filepath)}/${field}`);
-    },
-    
     // History operations
     async loadHistory() {
         return this.call('/history');

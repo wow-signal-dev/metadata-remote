@@ -27,17 +27,7 @@
     const State = window.MetadataRemote.State;
     const API = window.MetadataRemote.API;
     const ButtonStatus = window.MetadataRemote.UI.ButtonStatus;
-    
-    // HTML escape function (needed since the one in editor.js is not exposed)
-    function escapeHtml(unsafe) {
-        if (unsafe === null || unsafe === undefined) return '';
-        return String(unsafe)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&#039;");
-    }
+    const UIUtils = window.MetadataRemote.UI.Utilities;
     
     /**
      * Field Edit Modal Module
@@ -196,15 +186,6 @@
             // Get the TRUE original content from State.originalMetadata
             this.originalContent = State.originalMetadata[fieldId] || '';
             this.triggerElement = triggerElement;
-            
-            // Start performance monitoring
-            if (this.performanceObserver) {
-                try {
-                    this.performanceObserver.observe({ entryTypes: ['longtask'] });
-                } catch (e) {
-                    console.log('Long task monitoring not supported');
-                }
-            }
             
             // Update modal header with proper escaping
             // Extract just the filename from the full path
@@ -367,7 +348,6 @@
                     if (inTextarea) {
                         // In textarea: We intercepted the event to prevent main app navigation,
                         // but we DON'T call preventDefault so cursor can move naturally
-                        console.log('[Modal] Navigation key in textarea - letting default behavior happen');
                         return; // Important: return without preventDefault!
                     } else if (document.activeElement.tagName === 'BUTTON') {
                         // On buttons: Navigate between buttons
@@ -464,6 +444,18 @@
         },
         
         /**
+         * Store a saved value on the oversized-field button of the main UI.
+         * The button's data-value is what the modal opens with next time.
+         */
+        updateFieldButtonValue(field, value) {
+            document.querySelectorAll('button.oversized-field-button').forEach(button => {
+                if (button.getAttribute('data-field') === field) {
+                    button.setAttribute('data-value', value);
+                }
+            });
+        },
+        
+        /**
          * Apply changes to file
          */
         async applyToFile() {
@@ -490,14 +482,8 @@
                     // Update state
                     State.originalMetadata[field] = value;
                     
-                    // Update the field in the main UI
-                    const input = document.querySelector(`[data-field="${field}"]`);
-                    if (input) {
-                        // Keep showing "Click to view/edit"
-                        input.value = 'Click to view/edit';
-                        // Update the stored original value
-                        input.dataset.originalValue = value;
-                    }
+                    // Keep the value held by the field's button in the main UI current
+                    this.updateFieldButtonValue(field, value);
                     
                     // Update dynamic fields map if needed
                     const dynamicFields = window.MetadataRemote.Metadata.Editor.dynamicFields;
@@ -522,7 +508,7 @@
                 }
             } catch (err) {
                 console.error('Error saving field:', err);
-                ButtonStatus.showButtonStatus(button, 'Error', 'error');
+                ButtonStatus.showButtonStatus(button, err.message || 'Error', 'error');
                 
                 // Re-enable buttons
                 button.disabled = false;
@@ -549,17 +535,14 @@
             
             try {
                 const result = await API.applyFieldToFolder(folderPath, field, value);
+                const outcome = UIUtils.describeFolderResult(result);
                 
-                if (result.status === 'success') {
+                if (outcome.ok) {
                     // Update state
                     State.originalMetadata[field] = value;
                     
-                    // Update the field in the main UI
-                    const input = document.querySelector(`[data-field="${field}"]`);
-                    if (input) {
-                        input.value = 'Click to view/edit';
-                        input.dataset.originalValue = value;
-                    }
+                    // Keep the value held by the field's button in the main UI current
+                    this.updateFieldButtonValue(field, value);
                     
                     // Update dynamic fields map
                     const dynamicFields = window.MetadataRemote.Metadata.Editor.dynamicFields;
@@ -570,10 +553,17 @@
                     }
                     
                     // Show success
-                    ButtonStatus.showButtonStatus(button, `Applied to ${result.filesUpdated} files!`, 'success', 3000);
+                    ButtonStatus.showButtonStatus(button, outcome.message, outcome.type, 3000);
                     
                     // Close modal after delay
-                    setTimeout(() => this.close(), 2000);
+                    const file = State.currentFile;
+                    setTimeout(() => {
+                        this.close();
+                        // Some files failed, possibly this one: show what the file now contains
+                        if (outcome.partial && window.MetadataRemote.Metadata.Editor) {
+                            window.MetadataRemote.Metadata.Editor.reloadCurrentFile(file);
+                        }
+                    }, 2000);
                     
                     // Refresh history
                     if (window.MetadataRemote.History && window.MetadataRemote.History.Manager) {
@@ -584,7 +574,7 @@
                 }
             } catch (err) {
                 console.error('Error applying to folder:', err);
-                ButtonStatus.showButtonStatus(button, 'Error', 'error');
+                ButtonStatus.showButtonStatus(button, err.message || 'Error', 'error');
             } finally {
                 // Re-enable controls
                 button.disabled = false;

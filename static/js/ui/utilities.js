@@ -47,6 +47,34 @@
         },
     
         /**
+         * Summarise the response of a folder-wide operation.
+         * The backend answers 'success' when every file was written and 'partial'
+         * when some were written and others failed; both mean files were changed.
+         * @param {Object} result - Response with status, filesUpdated and errors
+         * @param {string} verb - Start of the message, e.g. 'Applied to'
+         * @returns {{ok: boolean, partial: boolean, type: string, message: string}}
+         */
+        describeFolderResult(result, verb = 'Applied to') {
+            const partial = result.status === 'partial';
+            const ok = result.status === 'success' || partial;
+            const updated = result.filesUpdated || 0;
+            const failed = (result.errors || []).length;
+            
+            if (partial) {
+                console.warn('Folder operation finished with errors:', result.errors);
+            }
+            
+            return {
+                ok,
+                partial,
+                type: partial ? 'warning' : 'success',
+                message: partial
+                    ? `${verb} ${updated} files, ${failed} failed`
+                    : `${verb} ${updated} files!`
+            };
+        },
+    
+        /**
          * Hide status message (legacy function - kept for compatibility)
          */
         hideStatus() {

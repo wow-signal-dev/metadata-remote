@@ -131,6 +131,15 @@ class EditingHistory:
                     return action
             return None
     
+    def set_undone(self, action_id: str, is_undone: bool) -> bool:
+        """Mark an action as undone or not undone. Returns False if it no longer exists."""
+        with self.lock:
+            for action in self.actions:
+                if action.id == action_id:
+                    action.is_undone = is_undone
+                    return True
+            return False
+    
     def save_album_art(self, art_data: str) -> str:
         """Save album art to temp file and return the path"""
         if not art_data:

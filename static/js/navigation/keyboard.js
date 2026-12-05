@@ -101,14 +101,6 @@
             // Register keyboard routes
             this.registerKeyboardRoutes();
             
-            // Handle blur events for filename editing
-            document.addEventListener('blur', (e) => {
-                if (e.target.id === 'current-filename' && e.target.contentEditable === 'true') {
-                    // Save filename when losing focus
-                    this.saveFilenameInPlace(e.target);
-                }
-            }, true);
-            
             
             // Track where mousedown occurs to properly handle text selection
             let mousedownTarget = null;
@@ -382,34 +374,11 @@
                         // When in edit mode, allow normal arrow key behavior for cursor movement
                     }
                     
-                    // Handle special case for current filename (contentEditable span)
-                    if (e.target.id === 'current-filename') {
-                        if (e.key === 'Enter') {
-                            e.preventDefault();
-                            if (e.target.contentEditable === 'true') {
-                                // Exit edit mode and save
-                                this.saveFilenameInPlace(e.target);
-                            } else {
-                                // Enter edit mode
-                                this.navigateMetadata('Enter');
-                            }
-                            return;
-                        } else if (e.key === 'Escape' && e.target.contentEditable === 'true') {
-                            e.preventDefault();
-                            // Transition back to normal state
-                            StateMachine.transition(StateMachine.States.NORMAL);
-                            
-                            // Exit edit mode without saving
-                            e.target.textContent = State.originalFilename;
-                            e.target.contentEditable = false;
-                            e.target.dataset.editing = 'false';
-                            e.target.focus();
-                            return;
-                        } else if (e.target.contentEditable === 'true' && 
-                                   (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-                            // Allow normal text editing in contentEditable mode
-                            return;
-                        }
+                    // Enter on the filename display opens the filename editor
+                    if (e.target.id === 'current-filename' && e.key === 'Enter') {
+                        e.preventDefault();
+                        this.navigateMetadata('Enter');
+                        return;
                     }
                 }
                 
@@ -598,7 +567,7 @@
             if (!metadataSection) return;
             
             // Special case: Up arrow from filename goes to help button
-            if (key === 'ArrowUp' && activeElement.id === 'current-filename' && activeElement.contentEditable !== 'true') {
+            if (key === 'ArrowUp' && activeElement.id === 'current-filename') {
                 this.navigateToHeaderIcon('metadata', 'help');
                 return;
             }
@@ -871,55 +840,6 @@
             }
         },
         
-        /**
-         * Save filename when edited in place
-         * @param {HTMLElement} filenameElement - The filename display element
-         */
-        async saveFilenameInPlace(filenameElement) {
-            const newName = filenameElement.textContent.trim();
-            const originalName = State.originalFilename;
-            
-            // Transition back to normal state
-            StateMachine.transition(StateMachine.States.NORMAL);
-            
-            // Exit edit mode
-            filenameElement.contentEditable = false;
-            filenameElement.dataset.editing = 'false';
-            
-            // If no change, just return
-            if (newName === originalName || !newName) {
-                filenameElement.textContent = originalName;
-                return;
-            }
-            
-            try {
-                const API = window.MetadataRemote.API;
-                const result = await API.renameFile(State.currentFile, newName);
-                
-                if (result.status === 'success') {
-                    State.currentFile = result.newPath;
-                    State.originalFilename = newName;
-                    filenameElement.textContent = newName;
-                    
-                    // Reload files and history
-                    if (window.AudioMetadataEditor && window.AudioMetadataEditor.loadFiles) {
-                        window.AudioMetadataEditor.loadFiles(State.currentPath);
-                    }
-                    if (window.MetadataRemote.History && window.MetadataRemote.History.Manager) {
-                        window.MetadataRemote.History.Manager.loadHistory();
-                    }
-                } else {
-                    // Revert on error
-                    filenameElement.textContent = originalName;
-                    console.error('Error renaming file:', result.error);
-                }
-            } catch (err) {
-                // Revert on error
-                filenameElement.textContent = originalName;
-                console.error('Error renaming file:', err);
-            }
-        },
-
         /**
          * Check if a header icon currently has focus
          * @returns {boolean} True if a header icon is focused
@@ -1296,7 +1216,9 @@
                         bubbles: true,
                         cancelable: true
                     });
-                    document.dispatchEvent(tabEvent);
+                    // Dispatch on an element, as a real key press would be: the
+                    // keyboard router reads element properties of the event target
+                    (document.activeElement || document.body).dispatchEvent(tabEvent);
                 }, 50);
             }
         },

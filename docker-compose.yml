@@ -14,11 +14,11 @@ services:
     environment:
       - PUID=1000
       - PGID=1000
-      # Uncomment the line below to show hidden files (files starting with .)
+      # Uncomment the line below to show hidden files and folders (names starting with .)
       # - SHOW_HIDDEN_FILES=true
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8338/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8338/health"]
       interval: 30s
       timeout: 10s
       retries: 3

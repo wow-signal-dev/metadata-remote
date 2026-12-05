@@ -771,14 +771,16 @@ class MutagenHandler:
             preserve_other_tags: Whether to preserve existing tags not in metadata dict
             
         Returns:
-            bool: True if successful, False otherwise
+            bool: True once the file has been saved
+            
+        Raises:
+            Exception: If the file cannot be opened or the tags cannot be written
         """
         try:
             
             audio_file, format_type = self.detect_format(filepath)
             if audio_file is None:
-                logger.error("Could not open file with Mutagen")
-                return False
+                raise Exception("Could not open file with Mutagen")
             
             
             # Get the appropriate tag mapping
@@ -1178,7 +1180,7 @@ class MutagenHandler:
             return True
         except Exception as e:
             logger.error(f"Error writing metadata to {filepath}: {e}")
-            return False
+            raise
     
     def get_album_art(self, filepath: str) -> Optional[str]:
         """
@@ -2063,13 +2065,16 @@ class MutagenHandler:
             field_id: Field ID to delete (e.g., 'title', 'TXXX:RATING', etc.)
         
         Returns:
-            bool: True if successful
+            bool: True if the field was found and deleted, False if the file
+                  did not contain it (the file is then left untouched)
+            
+        Raises:
+            Exception: If the file cannot be opened or saved
         """
         try:
             audio_file, format_type = self.detect_format(filepath)
             if audio_file is None:
-                logger.error("Could not open file with Mutagen")
-                return False
+                raise Exception("Could not open file with Mutagen")
             
             # Extract semantic name from field_id
             source_format = self._guess_source_format(field_id)
@@ -2176,13 +2181,16 @@ class MutagenHandler:
                             field_deleted = True
                             break
             
-            # Save the file regardless (even if no field was deleted, this is a no-op)
+            # Nothing to save when the file did not contain the field
+            if not field_deleted:
+                return False
+            
             audio_file.save()
             return True
             
         except Exception as e:
-            logger.error(f"Error deleting field {field_id}: {e}")
-            return False
+            logger.error(f"Error deleting field {field_id} from {filepath}: {e}")
+            raise
     
     def _guess_source_format(self, field_id: str) -> str:
         """Guess the source format based on field ID pattern"""

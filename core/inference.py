@@ -17,6 +17,7 @@
 """
 Metadata inference engine for intelligent field suggestions
 """
+import os
 import re
 import time
 import hashlib
@@ -31,7 +32,7 @@ from datetime import datetime
 from typing import List, Dict, Optional
 
 from config import (
-    INFERENCE_CACHE_DURATION, MUSICBRAINZ_RATE_LIMIT,
+    MUSIC_DIR, INFERENCE_CACHE_DURATION, MUSICBRAINZ_RATE_LIMIT,
     MUSICBRAINZ_USER_AGENT, FIELD_THRESHOLDS, logger
 )
 
@@ -45,6 +46,9 @@ class MetadataInferenceEngine:
     def __init__(self):
         self.cache = {}
         self.cache_lock = threading.Lock()
+        # Serialises MusicBrainz requests so they stay within the rate limit;
+        # separate from cache_lock so that waiting does not block cache lookups
+        self.mb_request_lock = threading.Lock()
         self.mb_last_request = 0
         self.mb_rate_limit = MUSICBRAINZ_RATE_LIMIT
         
@@ -82,8 +86,16 @@ class MetadataInferenceEngine:
         # Extract filename features
         filename_segments = self._extract_filename_segments(path.name)
         
-        # Analyze folder structure
-        folder_parts = path.parent.name.split('/')
+        # Analyze folder structure: the folders between the library root and the file,
+        # outermost first. The library root itself (e.g. "music") is not part of it.
+        rel_parent = os.path.relpath(str(path.parent), MUSIC_DIR)
+        if rel_parent == os.curdir:
+            folder_parts = []
+        elif rel_parent.startswith(os.pardir):
+            # Not inside the library (should not happen): fall back to the folder name
+            folder_parts = [path.parent.name]
+        else:
+            folder_parts = rel_parent.split(os.sep)
         
         # Get sibling files
         siblings = folder_context.get('files', [])
@@ -94,8 +106,8 @@ class MetadataInferenceEngine:
             'filename': path.name,
             'filename_no_ext': path.stem,
             'extension': path.suffix.lower(),
-            'folder_name': path.parent.name,
-            'parent_folder': path.parent.parent.name if path.parent.parent else None,
+            'folder_name': folder_parts[-1] if folder_parts else '',
+            'parent_folder': folder_parts[-2] if len(folder_parts) >= 2 else None,
             'folder_parts': folder_parts,
             'existing_metadata': existing_metadata,
             'filename_segments': filename_segments,
@@ -205,7 +217,8 @@ class MetadataInferenceEngine:
             'date': self._infer_date,
             'genre': self._infer_genre,
             'albumartist': self._infer_albumartist,
-            'disc': self._infer_disc
+            'disc': self._infer_disc,
+            'composer': self._infer_composer
         }
         
         method = inference_methods.get(field)
@@ -784,13 +797,6 @@ class MetadataInferenceEngine:
     def _query_musicbrainz(self, evidence_state: dict, field: str, local_candidates: List[dict]) -> List[dict]:
         """Query MusicBrainz API strategically"""
         
-        # Rate limiting
-        with self.cache_lock:
-            time_since_last = time.time() - self.mb_last_request
-            if time_since_last < self.mb_rate_limit:
-                time.sleep(self.mb_rate_limit - time_since_last)
-            self.mb_last_request = time.time()
-        
         candidates = []
         
         try:
@@ -850,6 +856,26 @@ class MetadataInferenceEngine:
         
         return candidates
 
+    def _mb_get(self, url: str) -> dict:
+        """
+        Send one request to the MusicBrainz API and return the decoded JSON.
+        Requests are spaced by the rate limit. Callers check their cache first,
+        so the wait is only paid when a request is really sent.
+        """
+        with self.mb_request_lock:
+            time_since_last = time.time() - self.mb_last_request
+            if time_since_last < self.mb_rate_limit:
+                time.sleep(self.mb_rate_limit - time_since_last)
+            
+            try:
+                req = urllib.request.Request(url, headers={
+                    'User-Agent': MUSICBRAINZ_USER_AGENT
+                })
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    return json.loads(response.read().decode('utf-8'))
+            finally:
+                self.mb_last_request = time.time()
+    
     def _extract_work_from_filename(self, evidence_state: dict) -> List[str]:
         """Extract potential work titles from filename for composer search"""
         filename = evidence_state['filename_no_ext']
@@ -878,17 +904,12 @@ class MetadataInferenceEngine:
         url = f"https://musicbrainz.org/ws/2/work/?query={urllib.parse.quote(query)}&fmt=json&limit=5"
         
         try:
-            req = urllib.request.Request(url, headers={
-                'User-Agent': MUSICBRAINZ_USER_AGENT
-            })
+            data = self._mb_get(url)
             
-            with urllib.request.urlopen(req, timeout=10) as response:
-                data = json.loads(response.read().decode('utf-8'))
-                
-                with self.cache_lock:
-                    self.cache[cache_key] = (data, time.time())
-                
-                return data
+            with self.cache_lock:
+                self.cache[cache_key] = (data, time.time())
+            
+            return data
         except Exception as e:
             logger.error(f"MusicBrainz API error: {e}")
             return {'works': []}
@@ -945,18 +966,12 @@ class MetadataInferenceEngine:
         url = f"https://musicbrainz.org/ws/2/recording/?query={urllib.parse.quote(query)}&fmt=json&limit=5"
         
         try:
-            req = urllib.request.Request(url, headers={
-                'User-Agent': MUSICBRAINZ_USER_AGENT
-            })
+            data = self._mb_get(url)
             
-            with urllib.request.urlopen(req, timeout=10) as response:
-                data = json.loads(response.read().decode('utf-8'))
-                
-                # Cache result
-                with self.cache_lock:
-                    self.cache[cache_key] = (data, time.time())
-                
-                return data
+            with self.cache_lock:
+                self.cache[cache_key] = (data, time.time())
+            
+            return data
         except Exception as e:
             logger.error(f"MusicBrainz API error: {e}")
             return {'recordings': []}
@@ -975,17 +990,12 @@ class MetadataInferenceEngine:
         url = f"https://musicbrainz.org/ws/2/artist/?query={urllib.parse.quote(query)}&fmt=json&limit=3"
         
         try:
-            req = urllib.request.Request(url, headers={
-                'User-Agent': MUSICBRAINZ_USER_AGENT
-            })
+            data = self._mb_get(url)
             
-            with urllib.request.urlopen(req, timeout=10) as response:
-                data = json.loads(response.read().decode('utf-8'))
-                
-                with self.cache_lock:
-                    self.cache[cache_key] = (data, time.time())
-                
-                return data
+            with self.cache_lock:
+                self.cache[cache_key] = (data, time.time())
+            
+            return data
         except Exception as e:
             logger.error(f"MusicBrainz API error: {e}")
             return {'artists': []}
@@ -1004,17 +1014,12 @@ class MetadataInferenceEngine:
         url = f"https://musicbrainz.org/ws/2/release/?query={urllib.parse.quote(query)}&fmt=json&limit=5"
         
         try:
-            req = urllib.request.Request(url, headers={
-                'User-Agent': MUSICBRAINZ_USER_AGENT
-            })
+            data = self._mb_get(url)
             
-            with urllib.request.urlopen(req, timeout=10) as response:
-                data = json.loads(response.read().decode('utf-8'))
-                
-                with self.cache_lock:
-                    self.cache[cache_key] = (data, time.time())
-                
-                return data
+            with self.cache_lock:
+                self.cache[cache_key] = (data, time.time())
+            
+            return data
         except Exception as e:
             logger.error(f"MusicBrainz API error: {e}")
             return {'releases': []}
@@ -1125,7 +1130,8 @@ class MetadataInferenceEngine:
                 max_confidence = max(c['confidence'] for c in group)
                 
                 # Consensus boost
-                if 'local' in sources and 'musicbrainz' in sources:
+                # (larger when MusicBrainz confirms a locally inferred value)
+                if 'musicbrainz' in sources and len(sources) > 1:
                     confidence_boost = 15
                 else:
                     confidence_boost = 5

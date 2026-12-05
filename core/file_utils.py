@@ -24,12 +24,44 @@ from pathlib import Path
 
 from config import MUSIC_DIR, OWNER_UID, OWNER_GID, FORMAT_METADATA_CONFIG, logger
 
+def is_within_music_dir(filepath):
+    """
+    Whether a path lies inside MUSIC_DIR once symbolic links are resolved.
+    MUSIC_DIR itself counts as inside; a sibling such as /music2 does not.
+    """
+    real_root = os.path.realpath(MUSIC_DIR)
+    real_path = os.path.realpath(filepath)
+    try:
+        return os.path.commonpath([real_root, real_path]) == real_root
+    except ValueError:
+        # Raised for paths that cannot be compared (e.g. different drives)
+        return False
+
 def validate_path(filepath):
-    """Validate that a path is within MUSIC_DIR"""
+    """
+    Validate that a path is within MUSIC_DIR.
+    The check follows symbolic links, so a link inside the library that points
+    outside it is rejected. The returned path is absolute but not resolved, so
+    paths stay expressed relative to MUSIC_DIR as the client knows them.
+    """
     abs_path = os.path.abspath(filepath)
-    if not abs_path.startswith(os.path.abspath(MUSIC_DIR)):
+    if not is_within_music_dir(abs_path):
         raise ValueError("Invalid path")
     return abs_path
+
+def describe_error(error):
+    """
+    Text of an exception for showing to the user.
+    File system errors are reduced to their reason ("Permission denied"),
+    leaving out the server-side path that str() would include.
+    """
+    cause = error
+    # Mutagen wraps the OSError of a failed save in a MutagenError
+    if not isinstance(cause, OSError) and error.args and isinstance(error.args[0], OSError):
+        cause = error.args[0]
+    if isinstance(cause, OSError) and cause.strerror:
+        return cause.strerror
+    return str(error)
 
 def fix_file_ownership(filepath):
     """Fix file ownership to match Jellyfin's expected user"""

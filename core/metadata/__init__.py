@@ -16,5 +16,5 @@
 
 """
 Metadata handling subpackage for Metadata Remote
-Handles reading, writing, and normalizing audio metadata
+Handles reading and writing audio metadata
 """

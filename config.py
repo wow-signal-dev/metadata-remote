@@ -19,6 +19,9 @@ Configuration and constants for Metadata Remote
 """
 import os
 
+# Application version (shown in the UI, reported by /health, sent to MusicBrainz)
+VERSION = '1.3.0'
+
 # Directory configuration
 MUSIC_DIR = os.environ.get('MUSIC_DIR', '/music')
 
@@ -27,7 +30,7 @@ OWNER_UID = int(os.environ.get('PUID', '1000'))
 OWNER_GID = int(os.environ.get('PGID', '1000'))
 
 # Server configuration
-PORT = 8338
+PORT = int(os.environ.get('PORT', '8338'))
 HOST = '0.0.0.0'
 
 # Supported audio formats
@@ -62,9 +65,7 @@ FORMAT_METADATA_CONFIG = {
     # Formats with limited metadata support
     'limited': ['wav'],
     # Formats that don't support embedded album art
-    'no_embedded_art': ['wav', 'wv'],  # WAV and WavPack don't support embedded art
-    # Formats that store metadata at stream level
-    'stream_level_metadata': ['opus']
+    'no_embedded_art': ['wav', 'wv']  # WAV and WavPack don't support embedded art
 }
 
 # History configuration
@@ -73,7 +74,7 @@ MAX_HISTORY_ITEMS = 1000
 # Inference engine configuration
 INFERENCE_CACHE_DURATION = 3600  # 1 hour
 MUSICBRAINZ_RATE_LIMIT = 1.0  # 1 request per second
-MUSICBRAINZ_USER_AGENT = 'Metadata-Remote/1.0 (https://github.com/wow-signal-dev/metadata-remote)'
+MUSICBRAINZ_USER_AGENT = f'Metadata-Remote/{VERSION} (https://github.com/wow-signal-dev/metadata-remote)'
 
 # Field confidence thresholds for inference
 FIELD_THRESHOLDS = {

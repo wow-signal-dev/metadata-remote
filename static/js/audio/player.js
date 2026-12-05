@@ -88,8 +88,10 @@
                 this.audioPlayer.src = streamUrl;
                 this.audioPlayer.play()
                     .then(() => {
+                        // The file list may have been rebuilt while the track was loading,
+                        // so mark the row by its path instead of the button passed in
                         button.classList.remove('loading');
-                        button.classList.add('playing');
+                        this.syncPlayButtons();
                     })
                     .catch(err => {
                         console.error('Error playing audio:', err);
@@ -98,6 +100,23 @@
                         this.stopPlayback();
                     });
             }
+        },
+        
+        /**
+         * Show the playing state on the row of the track that is playing, and on no other.
+         * Called after the file list is rebuilt (filter, sort, reload), which creates new buttons.
+         */
+        syncPlayButtons() {
+            const playingFile = (State.currentlyPlayingFile && this.audioPlayer && !this.audioPlayer.paused)
+                ? State.currentlyPlayingFile
+                : null;
+            
+            document.querySelectorAll('#file-list li').forEach(li => {
+                const button = li.querySelector('.play-button');
+                if (button) {
+                    button.classList.toggle('playing', playingFile !== null && li.dataset.filepath === playingFile);
+                }
+            });
         },
         
         /**

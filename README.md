@@ -1,4 +1,4 @@
-# <img src="screenshots/mdrm-icon-for-light-bg.svg" alt="Alt Text" width="25" height="21"> Metadata Remote (mdrm) v1.2.0
+# <img src="screenshots/mdrm-icon-for-light-bg.svg" alt="Alt Text" width="25" height="21"> Metadata Remote (mdrm) v1.3.0
 
 Web-based audio metadata editor for headless servers.
 
@@ -47,6 +47,7 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 ### Powerful File Management
 - **In-browser playback** - Stream files directly in the UI
 - **Direct editing** - Rename files and folders without leaving the interface
+- **Library-wide folder search** - Type in the Folders filter to find any folder at any depth, without opening its parents first
 - **Format support** - MP3, FLAC, OGG, OPUS, M4A, M4B, WMA, WAV, and WavPack
 - **Album art control** - Upload, preview, delete, and bulk apply artwork with automatic corruption repair
 - **Editing history** - Full undo/redo for up to 1000 operations, including bulk changes
@@ -56,8 +57,13 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 - **Efficient navigation** - Arrow keys, Tab switching, Enter to play/edit, Escape to save
 - **Smart shortcuts** - Double-tap Enter to rename folders, single Enter to edit fields
 
+### Phone and Tablet Friendly
+- **Single-pane phone layout** - Folders, Files and Metadata one at a time, with a bottom tab bar and Back-button navigation
+- **Touch gestures** - Tap to open and edit, long-press a folder to rename it
+- **Finger-sized controls** - Larger buttons and rows on touch screens, with delete buttons always visible
+
 ### Modern, Lightweight Architecture
-- **Compact** - Just 81.6 MB container size using optimized Mutagen library
+- **Compact** - About 83 MB container size using optimized Mutagen library
 - **Production-ready** - Gunicorn server with reverse proxy support
 - **Theme switching** - Toggle between light and dark modes
 - **Multi-platform** - Native support for x86_64, ARM64, and ARMv7
@@ -100,6 +106,24 @@ Real-time search filtering • Resizable workspace panels • History tracking t
 
 All functionality is keyboard accessible - mouse optional. See the in-app help guide (?) for complete keyboard shortcuts.
 
+### Phones and Touch Screens
+
+On screens up to 768px wide the three panes are shown one at a time:
+
+- **Tab bar** at the bottom switches between Folders, Files and Metadata (the Files tab shows the file count)
+- **Tap a folder** to select and expand it; a folder that contains files and no subfolders opens the Files pane
+- **Tap a file** to open its metadata
+- **Back button / swipe back** steps up one pane (Metadata → Files → Folders)
+- **Tap a field** to edit it; the Apply to File / Folder buttons appear below the field
+- **Long-press a folder** to rename it; tap the filename in the Metadata pane to rename a file
+
+Tablets and other wide touch screens keep the three-pane layout, with larger controls and dividers that can be dragged by touch.
+
+### Finding Folders and Files
+- **Folders filter**: Click the filter icon in the Folders pane and type part of a name. Every folder in the library whose name contains the text is shown under its parent folders, however deep it is; parents shown only as the way to a match are dimmed. Clear the text to get the tree back as it was.
+- **Files filter**: Click the filter icon in the Files pane to narrow the files of the open folder by name.
+- **Sorting**: Folders can be sorted by name, date modified or size; files also by type.
+
 ### Smart Metadata Inference
 When you click on an empty metadata field, Metadata Remote will:
 1. Analyze the filename, folder structure, and nearby files
@@ -123,9 +147,9 @@ When you click on an empty metadata field, Metadata Remote will:
 - **Smart workflow**: Navigate → Edit → Apply to folder
 
 ### Album Art Management
-- **Upload**: Click "Upload Image" to add new art
-- **Save Image**: Save only the album art without other metadata
-- **Apply to Folder**: Apply the same art to all files in the folder
+- **Upload**: Click "Upload" to choose new art
+- **Apply to file**: Save only the album art without other metadata
+- **Apply to folder**: Apply the same art to all files in the folder
 - **Delete**: Remove embedded album art
 - **Auto-repair**: Corrupted art is automatically detected and fixed
 
@@ -150,7 +174,15 @@ services:
     environment:
       - PUID=1000
       - PGID=1000
+      # Uncomment the line below to show hidden files and folders (names starting with .)
+      # - SHOW_HIDDEN_FILES=true
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8338/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
 ```
 
 ### Running the Container
@@ -198,6 +230,7 @@ docker run -d \
 | `PUID` | 1000 | User ID for file permissions |
 | `PGID` | 1000 | Group ID for file permissions |
 | `MUSIC_DIR` | /music | Internal container music path |
+| `SHOW_HIDDEN_FILES` | false | Set to `true` to list audio files and folders whose names start with `.` |
 
 ### Port Configuration
 
@@ -207,13 +240,14 @@ docker run -d \
 
 - `/music` - Mount your music directory here (read/write access required)
 
+Only what is mounted under `/music` is accessible. A symbolic link inside the library that points to a location outside the mounted directories is not listed or opened; mount that location as an additional volume under `/music` instead (see the Docker Compose example above).
+
 ## Architecture
 
 ### Backend
 - **Framework**: Python Flask
-- **Audio Processing**: For reading/writing metadata:
-  - **Primary**: [Mutagen](https://mutagen.readthedocs.io/) library for direct metadata manipulation
-  - **Fallback**: FFmpeg/FFprobe for formats not supported by Mutagen
+- **Audio Processing**: [Mutagen](https://mutagen.readthedocs.io/) library for reading and writing metadata in all supported formats
+- **Playback**: Files are streamed directly; WavPack is converted to WAV on the fly with `wvunpack`
 - **Inference Engine**: Custom pattern recognition algorithm + MusicBrainz API
 - **History System**: In-memory with temporary file storage for album art
 
@@ -222,10 +256,11 @@ docker run -d \
 - **UI Components**: Custom-built with modern CSS
 - **State Management**: Centralized state object pattern
 - **Performance**: Debounced operations, request cancellation
+- **Mobile**: Responsive single-pane layout and touch support in plain CSS media queries and one small module
 
 ### Container
 - **Base**: Alpine Linux (ultra-lightweight)
-- **Size**: Only 81.6MB
+- **Size**: About 83 MB
 - **Architecture**: Multi-arch support (x86_64, ARM64, ARMv7)
 - **Dependencies**: Self-contained, no external requirements
 
@@ -244,6 +279,14 @@ docker ps               # Check if container is running
 docker compose logs     # View logs for errors
 docker-compose logs     # View logs for errors (for older Docker installations)
 ```
+
+### Folders Missing After Updating to 1.3.0
+Two defaults changed in 1.3.0:
+- Folders whose names start with `.` are hidden unless `SHOW_HIDDEN_FILES=true` is set (previously the setting applied to files only).
+- Symbolic links that lead outside the mounted music directory are no longer followed. Mount the target location as an additional volume under `/music`.
+
+### Container Shows "unhealthy"
+The health check requests `http://127.0.0.1:8338/health` from inside the container. Compose files from before December 2026 used `localhost`, which resolves to IPv6 inside the container while the server listens on IPv4 only, so a working container was reported as unhealthy. Update the `healthcheck` URL in your `docker-compose.yml` to `127.0.0.1` and recreate the container.
 
 ### Inference Not Working
 - Ensure you have internet connectivity for MusicBrainz queries

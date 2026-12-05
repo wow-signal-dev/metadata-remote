@@ -2,7 +2,7 @@
 
 ## Overview
 
-Metadata Remote's JavaScript code has a modular architecture. It consists of 12 specialized modules coordinated by a central application controller, providing clean separation of concerns and maintainability.
+Metadata Remote's JavaScript code has a modular architecture. It consists of 26 specialized modules coordinated by a central application controller (`app.js`), providing clean separation of concerns and maintainability. There is no build step and no framework: each module is a plain script loaded by `templates/index.html`.
 
 ## Architecture Diagram
 
@@ -30,17 +30,27 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 12 
 │ • state.js       │              │ • button-status  │
 │ • api.js         │              │ • utilities      │
 └──────────────────┘              │ • pane-resize    │
+                                  │ • filter-sort    │
+                                  │ • theme-toggle   │
+                                  │ • mobile         │
                                   └──────────────────┘
                                            │
-    ┌──────────────┬───────────────┬───────┴────────┬─────────────┐
-    ▼              ▼               ▼                ▼             ▼
-┌─────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────┐  ┌─────────┐
-│ Audio   │  │Navigation│  │  Files   │  │  Metadata    │  │ History │
-├─────────┤  ├──────────┤  ├──────────┤  ├──────────────┤  ├─────────┤
-│ player  │  │ • tree   │  │ manager  │  │ • editor     │  │ manager │
-└─────────┘  │ •keyboard│  └──────────┘  │ • album-art  │  └─────────┘
-             └──────────┘                │ • inference  │
-                                         └──────────────┘
+    ┌──────────────┬───────────────┬───────┴────────┬──────────────────┐
+    ▼              ▼               ▼                ▼                  ▼
+┌─────────┐  ┌──────────────┐  ┌──────────┐  ┌────────────────────┐  ┌─────────┐
+│ Audio   │  │ Navigation   │  │  Files   │  │  Metadata          │  │ History │
+├─────────┤  ├──────────────┤  ├──────────┤  ├────────────────────┤  ├─────────┤
+│ player  │  │ • tree       │  │ manager  │  │ • editor           │  │ manager │
+└─────────┘  │ • keyboard   │  └──────────┘  │ • album-art        │  └─────────┘
+             │ • router     │                │ • inference        │
+             │ • state-     │                │ • transition-      │
+             │   machine    │                │   controller       │
+             │ • focus-     │                │ • field-edit-modal │
+             │   manager    │                └────────────────────┘
+             │ • keyboard-  │
+             │   utils      │
+             │ • contexts/* │
+             └──────────────┘
 ```
 
 ## Module Structure
@@ -49,20 +59,35 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 12 
 1. **state.js** - Centralized state management for the entire application
 2. **api.js** - HTTP communication layer for all backend interactions
 
-### UI Components (3 modules)
+### UI Components (6 modules)
 3. **ui/button-status.js** - Button state transitions and visual feedback
 4. **ui/utilities.js** - General UI helpers and formatting utilities
-5. **ui/pane-resize.js** - Resizable panel functionality
+5. **ui/pane-resize.js** - Resizable panels and history panel (pointer events: mouse, touch and pen)
+6. **ui/filter-sort.js** - Icon-based filter and sort controls of the folders and files panes
+7. **ui/theme-toggle.js** - Dark/light theme switching, remembered in `localStorage`
+8. **ui/mobile.js** - Single-pane phone layout (tab bar, drill-down, Back navigation) and touch support
 
-### Feature Modules (7 modules)
-6. **audio/player.js** - Audio playback controls and streaming
-7. **navigation/tree.js** - Folder tree structure and navigation
-8. **navigation/keyboard.js** - Keyboard shortcuts and navigation
-9. **files/manager.js** - File listing, filtering, and selection
-10. **metadata/editor.js** - Core metadata editing operations
-11. **metadata/album-art.js** - Album art upload and management
-12. **metadata/inference.js** - Intelligent metadata suggestions
-13. **history/manager.js** - Undo/redo functionality
+### Feature Modules (18 modules)
+9. **audio/player.js** - Audio playback controls and streaming
+10. **navigation/tree.js** - Folder tree structure, sorting, filtering and folder renaming
+11. **navigation/keyboard-utils.js** - Reusable keyboard handling, scrolling and event utilities
+12. **navigation/focus-manager.js** - Focus state, indicators, history and visibility
+13. **navigation/state-machine.js** - Navigation states and transitions
+14. **navigation/router.js** - Routes keyboard events to handlers by key, state, context and target
+15. **navigation/contexts/pane-navigation.js** - Navigation between the folders, files and metadata panes
+16. **navigation/contexts/header-navigation.js** - Placeholder for header navigation (the logic lives in `keyboard.js`)
+17. **navigation/contexts/list-navigation.js** - Arrow key navigation within the folder and file lists
+18. **navigation/contexts/form-navigation.js** - Keyboard navigation within the metadata form
+19. **navigation/keyboard.js** - Keyboard shortcuts, route registration and click-to-edit handling
+20. **files/manager.js** - File listing, filtering, selection, metadata loading and filename editing
+21. **metadata/editor.js** - Core metadata editing operations
+22. **metadata/album-art.js** - Album art upload and management
+23. **metadata/inference.js** - Intelligent metadata suggestions
+24. **metadata/transition-controller.js** - Automatic switching between inline and modal editing by character count
+25. **metadata/field-edit-modal.js** - Modal editor for oversized metadata fields
+26. **history/manager.js** - Undo/redo functionality
+
+Scripts are loaded in this order: core, UI, audio, navigation (tree, utilities, contexts, keyboard), files, metadata, history, then `app.js`.
 
 ## Design Patterns
 
@@ -99,14 +124,25 @@ ModuleName.init({
 });
 ```
 
+A few modules initialize themselves on `DOMContentLoaded` and need no callbacks (for example `ui/theme-toggle.js` and `ui/mobile.js`).
+
 ### 5. Centralized State Management
-All application state is managed in `state.js` with proper encapsulation and access methods.
+All application state is managed in `state.js`.
+
+### 6. DOM Events for Loose Coupling
+Where a module only needs to announce something, it dispatches a custom DOM event instead of taking a callback:
+
+| Event | Dispatched by | Target | Detail |
+|-------|---------------|--------|--------|
+| `mdrm:files-loaded` | `files/manager.js` (`loadFiles()`) | `document` | `{ path, count }` |
+| `themeChanged` | `ui/theme-toggle.js` | `document` | `{ theme }` |
+| `panechange` | `navigation/contexts/pane-navigation.js` | `window` | `{ pane }` |
 
 ## Module Responsibilities
 
 ### state.js
 - Maintains all application state (current file, metadata, UI state)
-- Provides state reset and snapshot capabilities
+- Provides state reset (`State.reset()`)
 - Manages timers and debouncing
 
 ### api.js
@@ -117,26 +153,33 @@ All application state is managed in `state.js` with proper encapsulation and acc
 ### UI Modules
 - **button-status.js**: Animated button state feedback (processing, success, error)
 - **utilities.js**: Format detection, status messages, form management
-- **pane-resize.js**: Draggable dividers for resizing panels
+- **pane-resize.js**: Draggable dividers for resizing panels and the history panel
+- **filter-sort.js**: Filter inputs and sort dropdowns in the pane headers
+- **theme-toggle.js**: Theme switch, `data-theme` attribute, logo swap, Alt+T shortcut
+- **mobile.js**: Owns `body[data-mobile-pane]` (the pane shown on screens up to 768px wide), the bottom tab bar, drill-down taps, browser Back navigation, long-press folder rename, first-tap field editing and on-screen keyboard awareness. The layout itself is CSS (`static/css/main.css`, block "Mobile & touch optimization")
 
 ### Navigation Modules
-- **tree.js**: Folder tree loading, sorting, and expansion state
-- **keyboard.js**: Arrow key navigation, Enter/Tab handling, focus management
+- **tree.js**: Folder tree loading, sorting, filtering, expansion state and inline folder rename
+- **keyboard.js**: Registers keyboard routes, global key handling, click-to-edit for metadata fields
+- **router.js**, **state-machine.js**, **focus-manager.js**, **keyboard-utils.js**: Infrastructure for keyboard navigation
+- **contexts/**: Per-area keyboard behaviour (panes, header, lists, form)
 
 ### File Management
 - **files/manager.js**: File listing, metadata loading, filename editing, filtering
 
 ### Metadata Modules
-- **editor.js**: Field editing, batch operations, save/reset functionality
+- **editor.js**: Field rendering and editing, field creation and deletion, batch operations, save/reset
 - **album-art.js**: Image upload, deletion, batch application
 - **inference.js**: Smart suggestions based on filename/folder analysis
+- **transition-controller.js**: Moves a field between inline input and modal editor as its length crosses the threshold
+- **field-edit-modal.js**: The modal editor for long field content
 
 ### History Management
 - **history/manager.js**: Action tracking, undo/redo operations, history panel UI
 
 ## Communication Flow
 
-1. **User Interaction**: HTML elements trigger global functions via onclick handlers
+1. **User Interaction**: HTML elements trigger global functions via onclick handlers, or modules attach their own listeners
 2. **Global Functions**: Defined in app.js, delegate to appropriate modules
 3. **Module Methods**: Execute business logic using injected callbacks for cross-module communication
 4. **State Updates**: Modules read/write to centralized state
@@ -181,6 +224,8 @@ To add a new feature to the application:
 
 5. **Update state.js** if new state properties are needed
 
+6. **Make it work by touch**: do not rely on hover or double-click alone, give controls finger-sized targets under `@media (pointer: coarse)`, and check the layout in the single-pane view (`@media (max-width: 768px)`)
+
 ## File Organization
 
 ```
@@ -194,16 +239,30 @@ static/
 │   ├── ui/
 │   │   ├── button-status.js    # Button feedback
 │   │   ├── utilities.js        # UI helpers
-│   │   └── pane-resize.js      # Panel resizing
+│   │   ├── pane-resize.js      # Panel resizing
+│   │   ├── filter-sort.js      # Filter and sort controls
+│   │   ├── theme-toggle.js     # Dark/light theme
+│   │   └── mobile.js           # Phone layout and touch support
 │   ├── navigation/
-│   │   ├── tree.js         # Tree navigation
-│   │   └── keyboard.js     # Keyboard handling
+│   │   ├── tree.js             # Tree navigation
+│   │   ├── keyboard.js         # Keyboard handling
+│   │   ├── keyboard-utils.js   # Keyboard utilities
+│   │   ├── focus-manager.js    # Focus management
+│   │   ├── state-machine.js    # Navigation states
+│   │   ├── router.js           # Keyboard event routing
+│   │   └── contexts/
+│   │       ├── pane-navigation.js    # Between panes
+│   │       ├── header-navigation.js  # Header controls
+│   │       ├── list-navigation.js    # Folder and file lists
+│   │       └── form-navigation.js    # Metadata form
 │   ├── files/
 │   │   └── manager.js      # File operations
 │   ├── metadata/
-│   │   ├── editor.js       # Metadata editing
-│   │   ├── album-art.js    # Album art handling
-│   │   └── inference.js    # Smart suggestions
+│   │   ├── editor.js                 # Metadata editing
+│   │   ├── album-art.js              # Album art handling
+│   │   ├── inference.js              # Smart suggestions
+│   │   ├── transition-controller.js  # Inline/modal switching
+│   │   └── field-edit-modal.js       # Long-text editor
 │   └── history/
 │       └── manager.js      # History management
 ```
@@ -233,6 +292,11 @@ static/
 - Keyboard repeat has custom implementation for smooth scrolling
 - Inference requests are cancellable to prevent race conditions
 
+### Mobile and Touch
+- Which layout applies is decided by CSS media queries; JavaScript only tracks which pane to show
+- Pane switching, drill-down and browser history handling in `mobile.js` are skipped unless `(max-width: 768px)` matches, so desktop behaviour is unaffected
+- Touch gestures feed the existing handlers (a long-press dispatches the `dblclick` the tree already handles)
+
 ## Testing Approach
 
 Each module can be tested independently by:
@@ -244,7 +308,9 @@ Each module can be tested independently by:
 ## Browser Compatibility
 
 The application uses vanilla JavaScript with no framework dependencies, requiring:
-- ES6 support (const, let, arrow functions, template literals)
+- ES6 support (const, let, arrow functions, template literals) and async/await
 - Fetch API for HTTP requests
-- CSS Grid and Flexbox for layout
+- Flexbox and CSS Grid for layout, CSS custom properties for theming
+- Pointer Events for divider dragging
+- Optional, used when available: `visualViewport` (on-screen keyboard detection), `dvh` units, `env(safe-area-inset-*)`, `navigator.vibrate`
 - No polyfills are currently included
