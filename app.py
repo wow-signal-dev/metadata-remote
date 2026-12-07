@@ -248,27 +248,35 @@ def stream_wav_transcoded(filepath):
         logger.error(f"Error transcoding WavPack file {filepath}: {e}")
         return jsonify({'error': describe_error(e)}), 500
 
+# Folders a NAS keeps for its own use inside every media folder (Synology's
+# index and thumbnail folder). Hidden like dot-names; matched by exact name.
+SYSTEM_FOLDER_NAMES = ('@eaDir',)
+
 def is_hidden_name(name):
-    """Whether a file or folder name is hidden from listings (dot-names, unless SHOW_HIDDEN_FILES is set)"""
-    return not SHOW_HIDDEN_FILES and name.startswith('.')
+    """Whether a file or folder name is hidden from listings (dot-names and NAS system folders, unless SHOW_HIDDEN_FILES is set)"""
+    return not SHOW_HIDDEN_FILES and (name.startswith('.') or name in SYSTEM_FOLDER_NAMES)
+
+def list_audio_files(folder):
+    """Full paths of the audio files the files pane would list for a folder"""
+    try:
+        return [
+            os.path.join(folder, f)
+            for f in os.listdir(folder)
+            if f.lower().endswith(AUDIO_EXTENSIONS)
+            and not is_hidden_name(f)
+            and os.path.isfile(os.path.join(folder, f))
+        ]
+    except OSError:
+        # Unreadable folder: no audio information
+        return []
 
 # Most folders a folder search reports; a query matching more is cut off
 MAX_FOLDER_SEARCH_RESULTS = 500
 
 def make_folder_item(name, item_path, item_rel_path):
     """Build the tree item of one folder"""
-    # The audio files the files pane would list for this folder
-    try:
-        audio_files = [
-            os.path.join(item_path, f)
-            for f in os.listdir(item_path)
-            if f.lower().endswith(AUDIO_EXTENSIONS)
-            and not is_hidden_name(f)
-            and os.path.isfile(os.path.join(item_path, f))
-        ]
-    except OSError:
-        # Unreadable folder: list it, without audio information
-        audio_files = []
+    # An unreadable folder is still listed, without audio information
+    audio_files = list_audio_files(item_path)
     
     # Folder size - only immediate audio files, not recursive
     folder_size = 0
@@ -384,7 +392,11 @@ def get_tree(subpath=''):
             return jsonify({'error': 'Path not found'}), 404
         
         items = build_tree_items(current_path, subpath)
-        return jsonify({'items': items})
+        result = {'items': items}
+        if not subpath:
+            # Audio files directly in the library root get their own entry in the folders pane
+            result['rootHasAudio'] = bool(list_audio_files(current_path))
+        return jsonify(result)
         
     except ValueError:
         return jsonify({'error': 'Invalid path'}), 403
@@ -406,9 +418,10 @@ def search_folders():
         logger.error(f"Error searching folders: {e}")
         return jsonify({'error': describe_error(e)}), 500
 
+@app.route('/files/')
 @app.route('/files/<path:folder_path>')
-def get_files(folder_path):
-    """Get audio files in the specified folder only"""
+def get_files(folder_path=''):
+    """Get audio files in the specified folder only ('' is the library root)"""
     try:
         current_path = validate_path(os.path.join(MUSIC_DIR, folder_path))
         
@@ -514,7 +527,10 @@ def rename_folder():
         
         if not os.path.isdir(old_path):
             return jsonify({'error': 'Path is not a folder'}), 400
-        
+
+        if os.path.samefile(old_path, MUSIC_DIR):
+            return jsonify({'error': 'The library root cannot be renamed'}), 400
+
         # Validate new name
         if not new_name or '/' in new_name or '\\' in new_name:
             return jsonify({'error': 'Invalid folder name'}), 400
@@ -648,26 +664,44 @@ def set_metadata(filename):
         # Process album art changes
         has_art_change, art_data, remove_art = process_album_art_change(filepath, data, current_metadata)
         
-        # Collect individual metadata field changes (recorded once the write has succeeded)
+        # The values the client was shown for the extended fields (same source as get_metadata)
+        shown_fields = mutagen_handler.discover_all_metadata(filepath)
+        
+        # Collect individual metadata field changes (recorded once the write has succeeded).
+        # Only fields whose value differs from the one shown are written: a field may hold
+        # more than is shown (several genres or artists, a track total), and rewriting it
+        # with the shown value would delete the rest.
         pending_actions = []
+        changed_tags = {}
         for field, new_value in metadata_tags.items():
-            old_value = current_metadata.get(field, '')
+            if field in current_metadata:
+                old_value = current_metadata.get(field, '')
+            else:
+                old_value = (shown_fields.get(field) or {}).get('value', '')
             # Normalize for comparison (space = empty)
             normalized_old = '' if old_value == ' ' else old_value
             normalized_new = '' if new_value == ' ' else new_value
             
+            # A multi-value APEv2 (WavPack) field is one string with NUL separators. A browser
+            # cannot hold NUL in a form field and sends U+FFFD in its place, so such a value
+            # comes back altered although the user did not touch it.
+            if isinstance(normalized_old, str) and '\x00' in normalized_old and isinstance(normalized_new, str):
+                if normalized_old.replace('\x00', '\ufffd') == normalized_new.replace('\x00', '\ufffd'):
+                    normalized_new = normalized_old
+            
             if normalized_old != normalized_new:
+                changed_tags[field] = new_value
                 # Determine action type
                 action_type = 'clear_field' if not normalized_new and normalized_old else 'metadata_change'
                 pending_actions.append(create_metadata_action(filepath, field, old_value, new_value, action_type))
         
-        # Apply all changes
+        # Apply the changes
         if has_art_change:
             # This will apply both metadata and album art, and track art history
-            save_album_art_to_file(filepath, art_data, remove_art, metadata_tags, track_history=True)
-        else:
+            save_album_art_to_file(filepath, art_data, remove_art, changed_tags, track_history=True)
+        elif changed_tags:
             # Just apply metadata changes without album art
-            apply_metadata_to_file(filepath, metadata_tags)
+            apply_metadata_to_file(filepath, changed_tags)
         
         # The write succeeded: record the field changes
         for action in pending_actions:

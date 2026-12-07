@@ -42,6 +42,7 @@ window.MetadataRemote.State = {
     
     // Tree and folder state
     treeData: {},
+    rootHasAudio: false,     // Whether the library root itself holds audio files (shown as their own row)
     expandedFolders: new Set(),
     
     // Separate sort state for folders and files

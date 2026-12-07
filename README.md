@@ -1,4 +1,4 @@
-# <img src="screenshots/mdrm-icon-for-light-bg.svg" alt="Alt Text" width="25" height="21"> Metadata Remote (mdrm) v1.3.0
+# <img src="screenshots/mdrm-icon-for-light-bg.svg" alt="Alt Text" width="25" height="21"> Metadata Remote (mdrm) v1.3.1
 
 Web-based audio metadata editor for headless servers.
 
@@ -123,6 +123,7 @@ Tablets and other wide touch screens keep the three-pane layout, with larger con
 - **Folders filter**: Click the filter icon in the Folders pane and type part of a name. Every folder in the library whose name contains the text is shown under its parent folders, however deep it is; parents shown only as the way to a match are dimmed. Clear the text to get the tree back as it was.
 - **Files filter**: Click the filter icon in the Files pane to narrow the files of the open folder by name.
 - **Sorting**: Folders can be sorted by name, date modified or size; files also by type.
+- **Top-level files**: Audio files placed directly in the mounted music directory, outside any folder, are listed under **Top-level files** at the top of the Folders pane.
 
 ### Smart Metadata Inference
 When you click on an empty metadata field, Metadata Remote will:
@@ -174,7 +175,7 @@ services:
     environment:
       - PUID=1000
       - PGID=1000
-      # Uncomment the line below to show hidden files and folders (names starting with .)
+      # Uncomment the line below to show hidden files and folders (names starting with . and Synology's @eaDir)
       # - SHOW_HIDDEN_FILES=true
     restart: unless-stopped
     healthcheck:
@@ -211,7 +212,7 @@ docker run -d \
 
 ### Headless Media Servers
 - **Jellyfin/Plex preparation**: Organize metadata before library imports
-- **NAS systems**: TrueNAS, Unraid, Synology - edit without desktop apps
+- **NAS systems**: TrueNAS, Unraid, Synology - edit without desktop apps (Synology notes: [Synology NAS Installation](Synology%20NAS%20Installation.md))
 - **VPS music libraries**: Cloud servers with no GUI access  
 - **Raspberry Pi setups**: Lightweight enough for minimal hardware
 
@@ -230,7 +231,7 @@ docker run -d \
 | `PUID` | 1000 | User ID for file permissions |
 | `PGID` | 1000 | Group ID for file permissions |
 | `MUSIC_DIR` | /music | Internal container music path |
-| `SHOW_HIDDEN_FILES` | false | Set to `true` to list audio files and folders whose names start with `.` |
+| `SHOW_HIDDEN_FILES` | false | Set to `true` to list audio files and folders whose names start with `.`, and Synology's `@eaDir` folders |
 
 ### Port Configuration
 
@@ -239,6 +240,8 @@ docker run -d \
 ### Volume Mounts
 
 - `/music` - Mount your music directory here (read/write access required)
+
+Audio files directly in the mounted directory are shown under **Top-level files** in the Folders pane; sub-folders appear below it.
 
 Only what is mounted under `/music` is accessible. A symbolic link inside the library that points to a location outside the mounted directories is not listed or opened; mount that location as an additional volume under `/music` instead (see the Docker Compose example above).
 
@@ -284,6 +287,12 @@ docker-compose logs     # View logs for errors (for older Docker installations)
 Two defaults changed in 1.3.0:
 - Folders whose names start with `.` are hidden unless `SHOW_HIDDEN_FILES=true` is set (previously the setting applied to files only).
 - Symbolic links that lead outside the mounted music directory are no longer followed. Mount the target location as an additional volume under `/music`.
+
+### Files at the Top Level of the Library Not Shown
+Versions before 1.3.1 could not list audio files placed directly in the mounted music directory, only files inside folders. Update to 1.3.1 or later; the files then appear under **Top-level files** at the top of the Folders pane.
+
+### Synology `@eaDir` Folders
+Synology DSM creates an `@eaDir` folder inside each indexed folder. From 1.3.1 these are hidden; set `SHOW_HIDDEN_FILES=true` to list them. No special volume layout is needed any more, see [Synology NAS Installation](Synology%20NAS%20Installation.md).
 
 ### Container Shows "unhealthy"
 The health check requests `http://127.0.0.1:8338/health` from inside the container. Compose files from before December 2026 used `localhost`, which resolves to IPv6 inside the container while the server listens on IPv4 only, so a working container was reported as unhealthy. Update the `healthcheck` URL in your `docker-compose.yml` to `127.0.0.1` and recreate the container.

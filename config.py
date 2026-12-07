@@ -20,7 +20,7 @@ Configuration and constants for Metadata Remote
 import os
 
 # Application version (shown in the UI, reported by /health, sent to MusicBrainz)
-VERSION = '1.3.0'
+VERSION = '1.3.1'
 
 # Directory configuration
 MUSIC_DIR = os.environ.get('MUSIC_DIR', '/music')

@@ -181,7 +181,13 @@ class MutagenHandler:
             "TPE1": {
                 "primary_name": "artist",
                 "display_name": "Artist",
-                "variations": ["artist", "artists", "performer", "performers", "lead performer", "lead artist", "main artist"],
+                # Note: TPE1 is officially "Lead performer(s)/Soloist(s)" per the ID3v2 spec, but
+                # "performer" is deliberately NOT listed as a variation here. Many taggers (and the
+                # Vorbis Comment spec used by FLAC/OGG) treat PERFORMER as a distinct field from
+                # ARTIST - crediting individual musicians/roles rather than the overall artist. A
+                # custom field named "Performer" should create its own TXXX:PERFORMER frame, not
+                # collapse into TPE1/Artist.
+                "variations": ["artist", "artists", "lead artist", "main artist"],
                 "versions": ["2.3", "2.4"],
                 "category": "essential"
             },
@@ -865,8 +871,9 @@ class MutagenHandler:
                 
                 # Handle all other standard ID3 frames dynamically
                 for frame_id, value in standard_fields.items():
-                    # Skip if already handled in basic mappings
-                    if frame_id in tag_map.values():
+                    # Skip the fields the loop above has written; they are keyed by
+                    # field name ('title'), everything left here by frame ID ('TIT2', 'TBPM')
+                    if frame_id in tag_map:
                         continue
                     
                     # Skip special fields
@@ -963,27 +970,33 @@ class MutagenHandler:
                     if field == 'composer' and value:
                         value = self.normalize_composer_text(value)
                     
+                    # Track and disc are number pairs in MP4, not text: an empty value
+                    # removes the atom (there is no placeholder for it), anything else
+                    # must be a number or number/total
+                    if field in ('track', 'disc'):
+                        text = str(value).strip() if value is not None else ''
+                        if not text:
+                            if audio_file.tags is not None and atom in audio_file.tags:
+                                del audio_file.tags[atom]
+                            continue
+                        try:
+                            parts = text.split('/')
+                            number = int(parts[0])
+                            total = int(parts[1]) if len(parts) > 1 and parts[1].strip() else 0
+                            if len(parts) > 2 or number < 0 or total < 0:
+                                raise ValueError(text)
+                        except ValueError:
+                            label = 'Track number' if field == 'track' else 'Disc number'
+                            # Not a ValueError: the routes report that as an invalid path
+                            raise RuntimeError(f"{label} must be a number such as 3 or 3/12 in this format")
+                        audio_file[atom] = [(number, total)]
+                        continue
+                    
                     # Handle empty values with space placeholder
                     if not value:
                         value = ' '
                     
-                    # Special handling for track/disc
-                    if field == 'track':
-                        try:
-                            track_num = int(value.split('/')[0])
-                            total = int(value.split('/')[1]) if '/' in value else 0
-                            audio_file[atom] = [(track_num, total)]
-                        except:
-                            audio_file[atom] = [value]
-                    elif field == 'disc':
-                        try:
-                            disc_num = int(value.split('/')[0])
-                            total = int(value.split('/')[1]) if '/' in value else 0
-                            audio_file[atom] = [(disc_num, total)]
-                        except:
-                            audio_file[atom] = [value]
-                    else:
-                        audio_file[atom] = [value]
+                    audio_file[atom] = [value]
                 
                 # Handle custom fields using freeform atoms
                 for field, value in custom_fields.items():
@@ -1079,8 +1092,9 @@ class MutagenHandler:
                 
                 # Handle all other standard ID3 frames dynamically (same as MP3)
                 for frame_id, value in standard_fields.items():
-                    # Skip if already handled in basic mappings
-                    if frame_id in tag_map.values():
+                    # Skip the fields the loop above has written; they are keyed by
+                    # field name ('title'), everything left here by frame ID ('TIT2', 'TBPM')
+                    if frame_id in tag_map:
                         continue
                     
                     # Skip special fields
@@ -1876,6 +1890,10 @@ class MutagenHandler:
                     return self.write_metadata(filepath, {field_name: field_value})
                 return self._write_custom_id3_field(filepath, field_name, field_value)
             elif isinstance(audio_file, (FLAC, OggVorbis, OggOpus)):
+                # 'track' and 'disc' are the app's names for TRACKNUMBER / DISCNUMBER.
+                # Written as they are, they would become stray comments no reader looks at.
+                if field_name.lower() in ('track', 'disc'):
+                    return self.write_metadata(filepath, {field_name.lower(): field_value})
                 return self._write_custom_vorbis_field(audio_file, field_name, field_value)
             elif isinstance(audio_file, MP4):
                 # Check if this should be a standard field
@@ -1910,6 +1928,9 @@ class MutagenHandler:
                         return self.write_metadata(filepath, {field_name: field_value})
                 return self._write_custom_asf_field(audio_file, field_name, field_value)
             elif isinstance(audio_file, WavPack):
+                # Same as above: let the standard writer use its own keys ('Track', 'Disc')
+                if field_name.lower() in ('track', 'disc'):
+                    return self.write_metadata(filepath, {field_name.lower(): field_value})
                 return self._write_custom_apev2_field(audio_file, field_name, field_value)
             elif isinstance(audio_file, WAVE):
                 # Check if this should be a standard frame

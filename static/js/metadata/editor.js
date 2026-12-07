@@ -76,8 +76,12 @@
         'track title': 'title',
         
         // Artist variations
+        // Note: "performer" is deliberately NOT mapped to artist here. Many taggers (and the
+        // Vorbis Comment spec used by FLAC/OGG) treat PERFORMER as a distinct field from ARTIST -
+        // crediting individual musicians/roles rather than the overall artist. Typing "Performer"
+        // as a field name should create/edit that custom field rather than silently redirecting
+        // into the Artist field.
         'artist': 'artist',
-        'performer': 'artist',
         'track artist': 'artist',
         
         // Album variations
@@ -282,10 +286,12 @@
             // Collect dynamic fields
             dynamicFields.forEach((fieldInfo, fieldId) => {
                 if (fieldInfo.is_editable) {
-                    // Try to find the input element
-                    const element = document.getElementById(`dynamic-${fieldId}`) || 
-                                   document.querySelector(`#dynamic-field_${fieldId}`) ||
-                                   document.querySelector(`[data-field="${fieldId}"]`);
+                    // Find the field's element by comparing its data-field value. The id cannot
+                    // go into a selector: ids such as 'TXXX:MOOD', 'WM/Mood' or
+                    // '----:com.apple.iTunes:MOOD' are not valid selector text, and
+                    // querySelector would throw and abort the whole save.
+                    const element = Array.from(document.querySelectorAll('[data-field]'))
+                        .find(el => el.dataset.field === fieldId);
                     
                     if (element) {
                         if (element.tagName === 'INPUT' && !element.disabled) {
@@ -1284,9 +1290,14 @@
                     UIUtils.showStatus('Field already exists', 'error');
                     return;
                 }
-            } else if (dynamicFields.has(fieldName.toUpperCase())) {
-                UIUtils.showStatus('Field already exists', 'error');
-                return;
+            } else {
+                // Extended fields are listed under the name the file stores: any letter case,
+                // 'TXXX:NAME' in ID3 formats, '----:com.apple.iTunes:NAME' in MP4, 'WM/NAME' in WMA
+                const exists = Array.from(dynamicFields.keys()).some(key => this.isListedAs(key, fieldName));
+                if (exists) {
+                    UIUtils.showStatus('Field already exists', 'error');
+                    return;
+                }
             }
             
             try {
@@ -1353,27 +1364,36 @@
                                 return;
                             }
                         } else {
-                            // For dynamic fields, render the new field
-                            const dynamicFieldsContainer = document.getElementById('dynamic-fields-container');
-                            const fieldInfo = {
-                                display_name: fieldName,
-                                value: fieldValue,
-                                is_editable: true,
-                                field_type: 'text'
-                            };
+                            // Not a name this page maps to a standard field. The server may still
+                            // have stored it as one (e.g. 'tracknum' as the track number), or under
+                            // another spelling, so show what the file now holds instead of guessing.
+                            this.cancelNewField();
                             
-                            this.renderDynamicField(fieldName, fieldInfo, dynamicFieldsContainer);
-                            dynamicFields.set(fieldName, fieldInfo);
+                            if (window.MetadataRemote.Files && window.MetadataRemote.Files.Manager) {
+                                await window.MetadataRemote.Files.Manager.loadFile(State.currentFile, State.selectedListItem);
+                            }
+                            UIUtils.showStatus('Field created successfully', 'success');
                             
-                            // Show extended fields section if this is the first dynamic field
-                            if (dynamicFields.size === 1) {
-                                const extendedToggle = document.querySelector('.extended-fields-toggle');
-                                if (extendedToggle) {
-                                    extendedToggle.style.display = 'flex';
-                                }
+                            // Refresh history
+                            if (loadHistoryCallback) {
+                                loadHistoryCallback();
                             }
                             
-                            // renderDynamicField has already attached the field's event listeners
+                            // Focus the new field where it is shown under the name it was given
+                            const created = Array.from(document.querySelectorAll('#dynamic-fields-container [data-field]'))
+                                .find(el => el.tagName === 'INPUT' && this.isListedAs(el.dataset.field, fieldName));
+                            if (created) {
+                                // Open the extended fields section if it is closed, so the field can be seen
+                                const wrapper = document.getElementById('extended-fields-wrapper');
+                                if (wrapper && wrapper.style.display === 'none') {
+                                    this.toggleExtendedFields();
+                                }
+                                created.focus();
+                                created.dataset.editing = 'true';
+                                created.readOnly = false;
+                            }
+                            
+                            return;
                         }
                         
                         // Update navigable elements
@@ -1412,6 +1432,21 @@
                 const errorMessage = err.message || 'Error creating field';
                 UIUtils.showStatus(errorMessage, 'error');
             }
+        },
+        
+        /**
+         * Whether an extended field listed under `listedKey` is the custom field `name`.
+         * Files list a custom field under the name they store: any letter case, and with
+         * a format prefix ('TXXX:NAME', '----:com.apple.iTunes:NAME', 'WM/NAME').
+         * @param {string} listedKey - Key of a listed extended field
+         * @param {string} name - Field name as typed
+         * @returns {boolean}
+         */
+        isListedAs(listedKey, name) {
+            const shown = String(listedKey || '').toLowerCase();
+            const wanted = String(name || '').toLowerCase();
+            if (!wanted) return false;
+            return shown === wanted || shown.endsWith(':' + wanted) || shown.endsWith('/' + wanted);
         },
         
         /**

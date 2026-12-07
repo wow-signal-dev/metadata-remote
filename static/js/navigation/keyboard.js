@@ -108,6 +108,19 @@
                 mousedownTarget = e.target;
             });
             
+            // A click in the folders or files pane ends field editing, so the arrow keys
+            // work there again. Capture phase: tree items stop their own clicks from bubbling.
+            document.addEventListener('click', (e) => {
+                if (StateMachine.getState() !== StateMachine.States.FORM_EDIT) return;
+                if (!(e.target instanceof Element) || !e.target.closest('.folders, .files')) return;
+                
+                document.querySelectorAll('.metadata input[type="text"][data-editing="true"]').forEach(field => {
+                    field.dataset.editing = 'false';
+                    field.readOnly = true;
+                });
+                StateMachine.transition(StateMachine.States.NORMAL);
+            }, true);
+            
             // Handle click events on metadata input fields to immediately activate editing
             document.addEventListener('click', (e) => {
                 // First, check if there's any field currently in editing mode

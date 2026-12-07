@@ -166,7 +166,8 @@
 
                 if (!this.isMobileLayout() || this.getPane() !== 'folders' || count === 0) return;
 
-                const hasSubfolders = await this.folderHasSubfolders(path);
+                // The row for the library root's own files ('') has nothing to browse into
+                const hasSubfolders = path === '' ? false : await this.folderHasSubfolders(path);
                 if (hasSubfolders === false && this.getPane() === 'folders' && State.currentPath === path) {
                     this.setPane('files');
                 }
@@ -361,7 +362,7 @@
 
             const update = () => {
                 const text = source.textContent.trim();
-                target.textContent = /^\(\d+\)$/.test(text) && State.currentPath !== '' ? text : '';
+                target.textContent = /^\(\d+\)$/.test(text) && (State.currentPath !== '' || State.rootHasAudio) ? text : '';
             };
             new MutationObserver(update).observe(source, { childList: true, characterData: true, subtree: true });
             update();

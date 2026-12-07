@@ -225,6 +225,7 @@
                 
                 const data = await API.loadTree();
                 State.treeData[''] = data.items;
+                State.rootHasAudio = data.rootHasAudio === true;
                 this.buildTreeFromData();
                 this.updateSortUI(); // Initialize sort UI
             } catch (err) {
@@ -243,6 +244,11 @@
             tree.innerHTML = '';
             
             const sortedItems = this.sortItems(this.itemsFor(''));
+            
+            // Audio files in the library root itself get a row of their own (not while searching)
+            if (State.rootHasAudio && !State.folderSearch) {
+                tree.appendChild(this.createRootItem());
+            }
             
             let folderCount = 0;
             sortedItems.forEach(item => {
@@ -333,6 +339,45 @@
                     container.appendChild(this.createTreeItem(item, level));
                 }
             });
+        },
+
+        /**
+         * Create the row for the audio files in the library root itself.
+         * It behaves as a folder with the path '' that cannot be expanded or renamed.
+         * @returns {HTMLElement} Tree item element
+         */
+        createRootItem() {
+            const div = document.createElement('div');
+            div.className = 'tree-item tree-root-item';
+            div.dataset.path = '';
+            
+            const content = document.createElement('div');
+            content.className = 'tree-item-content';
+            content.style.paddingLeft = '1.25rem';
+            
+            const icon = document.createElement('span');
+            icon.className = 'tree-icon';
+            icon.innerHTML = '🎵';
+            
+            const name = document.createElement('span');
+            name.textContent = 'Top-level files';
+            
+            content.appendChild(icon);
+            content.appendChild(name);
+            
+            // Empty: keyboard navigation expects every row to have this container
+            const children = document.createElement('div');
+            children.className = 'tree-children';
+            
+            div.appendChild(content);
+            div.appendChild(children);
+            
+            content.onclick = (e) => {
+                e.stopPropagation();
+                selectTreeItemCallback(div);
+            };
+            
+            return div;
         },
 
         /**

@@ -14,7 +14,7 @@ services:
     environment:
       - PUID=1000
       - PGID=1000
-      # Uncomment the line below to show hidden files and folders (names starting with .)
+      # Uncomment the line below to show hidden files and folders (names starting with . and Synology's @eaDir)
       # - SHOW_HIDDEN_FILES=true
     restart: unless-stopped
     healthcheck:
