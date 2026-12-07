@@ -343,6 +343,7 @@ cd metadata-remote
 ## Contributors
 
 - [@gauravjot](https://github.com/gauravjot) - File filtering feature
+- [@JanJoh](https://github.com/JanJoh) - "Performer" as its own field, separate from Artist
 - [@you](https://github.com/you) - Your contribution here!
 
 ## License
