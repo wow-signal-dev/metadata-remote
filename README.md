@@ -126,11 +126,17 @@ Tablets and other wide touch screens keep the three-pane layout, with larger con
 - **Top-level files**: Audio files placed directly in the mounted music directory, outside any folder, are listed under **Top-level files** at the top of the Folders pane.
 
 ### Smart Metadata Inference
-When you click on an empty metadata field, Metadata Remote will:
-1. Analyze the filename, folder structure, and nearby files
-2. Query MusicBrainz if needed for additional data
-3. Present suggestions with synthesized confidence scores
-4. Just click any suggestion to apply it instantly
+Suggestions appear in the metadata pane when one of these fields is empty: Title, Artist, Album, Album Artist, Year, Genre, Track #, Disc # or Composer.
+
+1. Open a file and click one of these fields while it is empty (or press Enter on it). To get suggestions for a field that already has a value, click it and delete the text.
+2. Metadata Remote analyzes the filename, the folder names and the other files in the folder.
+3. If that gives nothing or only a weak guess, it also asks MusicBrainz (never for track or disc numbers).
+4. A dropdown under the field lists the suggestions with confidence percentages. Click one to put it in the field, then save.
+
+Good to know:
+- The "Add new metadata field" form does not offer suggestions, and neither do custom (extended) fields.
+- A standard field is shown only if the file has that tag. If the one you want is missing, add it with "Add new metadata field" using any value, then delete the text in the new field to see the suggestions.
+- When nothing can be worked out, the dropdown says "No suggestions available".
 
 ### Editing History
 - **Bottom panel**: Click to expand the editing history view
@@ -298,9 +304,10 @@ Synology DSM creates an `@eaDir` folder inside each indexed folder. From 1.3.1 t
 The health check requests `http://127.0.0.1:8338/health` from inside the container. Compose files from before December 2026 used `localhost`, which resolves to IPv6 inside the container while the server listens on IPv4 only, so a working container was reported as unhealthy. Update the `healthcheck` URL in your `docker-compose.yml` to `127.0.0.1` and recreate the container.
 
 ### Inference Not Working
-- Ensure you have internet connectivity for MusicBrainz queries
-- Check browser console for errors
-- Try refreshing the page
+- Suggestions appear only when you click an empty Title, Artist, Album, Album Artist, Year, Genre, Track #, Disc # or Composer field in the metadata pane, not in the "Add new metadata field" form (see [Smart Metadata Inference](#smart-metadata-inference))
+- "No suggestions available" means that neither the file's name and folder nor MusicBrainz gave a result
+- Ensure the container has internet connectivity for MusicBrainz queries
+- Check browser console for errors, and try refreshing the page
 
 ### History Not Saving
 - History is stored in memory and clears on container restart
