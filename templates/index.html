@@ -150,6 +150,7 @@
                             </div>
                             <div class="album-art-controls">
                                 <button class="upload-btn" onclick="document.getElementById('art-upload').click()">Upload</button>
+                                <button class="url-art-btn" onclick="window.MetadataRemote.Metadata.AlbumArt.showArtUrlInput()">From URL</button>
                                 <button class="save-image-btn btn-status" onclick="saveAlbumArt()" style="display: none;">
                                     <span class="btn-status-content">Apply to file</span>
                                     <span class="btn-status-message"></span>
@@ -163,6 +164,19 @@
                                     <span class="btn-status-message"></span>
                                 </button>
                                 <input type="file" id="art-upload" accept="image/*" onchange="handleArtUpload(event)">
+                            </div>
+                            <!-- Shown in place of the buttons above while an image address is being entered -->
+                            <div class="art-url-box" id="art-url-box" style="display: none;">
+                                <input type="url" id="art-url-input" placeholder="Address of an image" aria-label="Address of an image"
+                                       autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048">
+                                <div class="art-url-actions">
+                                    <button type="button" class="art-url-fetch-btn btn-status" onclick="window.MetadataRemote.Metadata.AlbumArt.submitArtUrl()">
+                                        <span class="btn-status-content">Fetch</span>
+                                        <span class="btn-status-message"></span>
+                                    </button>
+                                    <button type="button" class="art-url-cancel-btn" onclick="window.MetadataRemote.Metadata.AlbumArt.hideArtUrlInput()">Cancel</button>
+                                </div>
+                                <div class="art-url-message" id="art-url-message" role="status" aria-live="polite"></div>
                             </div>
                         </div>
                     </div>

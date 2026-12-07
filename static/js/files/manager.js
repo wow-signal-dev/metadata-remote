@@ -520,6 +520,12 @@
                 const saveImageBtn = document.querySelector('.save-image-btn');
                 const applyFolderBtn = document.querySelector('.apply-folder-btn');
                 const uploadBtn = document.querySelector('.upload-btn');
+                const urlArtBtn = document.querySelector('.url-art-btn');
+                
+                // An image address being entered belonged to the file shown before
+                if (window.MetadataRemote.Metadata.AlbumArt && window.MetadataRemote.Metadata.AlbumArt.hideArtUrlInput) {
+                    window.MetadataRemote.Metadata.AlbumArt.hideArtUrlInput(false);
+                }
                 
                 // Only handle album art if elements exist
                 if (!artDisplay) {
@@ -537,11 +543,21 @@
                         uploadBtn.style.opacity = '0.5';
                         uploadBtn.title = `${format.toUpperCase()} format does not support embedded album art`;
                     }
+                    if (urlArtBtn) {
+                        urlArtBtn.disabled = true;
+                        urlArtBtn.style.opacity = '0.5';
+                        urlArtBtn.title = `${format.toUpperCase()} format does not support embedded album art`;
+                    }
                 } else {
                     if (uploadBtn) {
                         uploadBtn.disabled = false;
                         uploadBtn.style.opacity = '1';
                         uploadBtn.title = '';
+                    }
+                    if (urlArtBtn) {
+                        urlArtBtn.disabled = false;
+                        urlArtBtn.style.opacity = '1';
+                        urlArtBtn.title = '';
                     }
                     
                     if (data.hasArt && data.art) {

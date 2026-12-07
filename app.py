@@ -71,6 +71,7 @@ from core.album_art.manager import (
     save_album_art_to_file, process_album_art_change, 
     prepare_batch_album_art_change, record_batch_album_art_history
 )
+from core.album_art.fetcher import fetch_image_as_data_url, ImageFetchError
 from core.batch.processor import process_folder_files
 
 app = Flask(__name__)
@@ -884,6 +885,27 @@ def create_custom_field():
     except Exception as e:
         logger.error(f"Error creating custom field: {e}")
         return jsonify({'error': describe_error(e)}), 500
+
+@app.route('/image-from-url', methods=['POST'])
+def image_from_url():
+    """
+    Fetch an image from a web address and return it as a data URL.
+    Nothing is written: the page keeps the image as pending album art until it is applied.
+    """
+    data = request.get_json(silent=True)
+    url = data.get('url') if isinstance(data, dict) else None
+    
+    if not isinstance(url, str) or not url.strip():
+        return jsonify({'status': 'error', 'error': 'No image address given'}), 400
+    
+    try:
+        image_data = fetch_image_as_data_url(url)
+        return jsonify({'status': 'success', 'image_data': image_data})
+    except ImageFetchError as e:
+        return jsonify({'status': 'error', 'error': str(e)}), 400
+    except Exception as e:
+        logger.error(f"Error fetching image from address: {e}")
+        return jsonify({'status': 'error', 'error': 'The image could not be fetched'}), 500
 
 @app.route('/apply-art-to-folder', methods=['POST'])
 def apply_art_to_folder():

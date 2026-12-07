@@ -203,5 +203,14 @@ window.MetadataRemote.API = {
                 field_value: fieldValue
             })
         });
+    },
+    
+    // Fetch an image from a web address through the server; answers with the image as a data URL
+    async getImageFromUrl(imageUrl) {
+        return this.call('/image-from-url', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ url: imageUrl })
+        });
     }
 };

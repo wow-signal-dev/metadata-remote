@@ -46,6 +46,7 @@
             showStatusCallback = callbacks.showStatus;
             loadHistoryCallback = callbacks.loadHistory;
             setFormEnabledCallback = callbacks.setFormEnabled;
+            this.setupArtUrlInput();
         },
         
         /**
@@ -230,7 +231,11 @@
             if (!State.currentFile || (!State.pendingAlbumArt && !State.currentAlbumArt)) return;
             
             const button = document.querySelector('.apply-folder-btn');
-            const artToApply = State.pendingAlbumArt || (State.currentAlbumArt ? `data:image/jpeg;base64,${State.currentAlbumArt}` : null);
+            // The art of the open file is bare base64 after a load, and a data URL after a save
+            const currentArt = State.currentAlbumArt
+                ? (State.currentAlbumArt.startsWith('data:') ? State.currentAlbumArt : `data:image/jpeg;base64,${State.currentAlbumArt}`)
+                : null;
+            const artToApply = State.pendingAlbumArt || currentArt;
             if (!artToApply) {
                 ButtonStatus.showButtonStatus(button, 'No art', 'error', 2000);
                 return;
@@ -279,6 +284,147 @@
             
             button.disabled = false;
             setFormEnabledCallback(true);
+        },
+
+        /**
+         * Keys of the image address field: Enter fetches, Escape cancels
+         */
+        setupArtUrlInput() {
+            const input = document.getElementById('art-url-input');
+            if (!input) return;
+            
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.submitArtUrl();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.hideArtUrlInput();
+                } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const fetchBtn = document.querySelector('.art-url-fetch-btn');
+                    if (fetchBtn) fetchBtn.focus();
+                }
+            });
+        },
+
+        /**
+         * Show the image address field in place of the album art buttons
+         */
+        showArtUrlInput() {
+            const box = document.getElementById('art-url-box');
+            const controls = document.querySelector('.album-art-controls');
+            if (!box || !controls || !State.currentFile) return;
+            
+            controls.style.display = 'none';
+            box.style.display = 'flex';
+            this.setArtUrlMessage('');
+            
+            const input = document.getElementById('art-url-input');
+            input.value = '';
+            State.focusedPane = 'metadata';
+            input.focus();
+        },
+
+        /**
+         * Put the album art buttons back
+         * @param {boolean} restoreFocus - Whether to move focus to the "From URL" button (default true)
+         */
+        hideArtUrlInput(restoreFocus = true) {
+            const box = document.getElementById('art-url-box');
+            const controls = document.querySelector('.album-art-controls');
+            if (!box || !controls || box.style.display === 'none') return;
+            
+            box.style.display = 'none';
+            controls.style.display = '';
+            const input = document.getElementById('art-url-input');
+            input.value = '';
+            input.disabled = false;
+            this.setArtUrlMessage('');
+            
+            const fetchBtn = document.querySelector('.art-url-fetch-btn');
+            if (fetchBtn) {
+                ButtonStatus.clearButtonStatus(fetchBtn);
+                fetchBtn.disabled = false;
+            }
+            
+            if (restoreFocus) {
+                const urlBtn = document.querySelector('.url-art-btn');
+                if (urlBtn && !urlBtn.disabled) urlBtn.focus();
+            }
+        },
+
+        /**
+         * Show a message under the image address field (empty text clears it)
+         * @param {string} text - Message text
+         */
+        setArtUrlMessage(text) {
+            const message = document.getElementById('art-url-message');
+            if (message) message.textContent = text || '';
+        },
+
+        /**
+         * Fetch the image at the entered address; it becomes pending album art, like an uploaded image
+         */
+        async submitArtUrl() {
+            const input = document.getElementById('art-url-input');
+            const button = document.querySelector('.art-url-fetch-btn');
+            if (!input || !button || button.disabled || !State.currentFile) return;
+            
+            const imageUrl = input.value.trim();
+            if (!imageUrl) {
+                this.setArtUrlMessage('Enter the address of an image');
+                input.focus();
+                return;
+            }
+            
+            const fileAtStart = State.currentFile;
+            this.setArtUrlMessage('');
+            button.disabled = true;
+            input.disabled = true;
+            ButtonStatus.showButtonStatus(button, 'Fetching...', 'processing');
+            
+            let result = null;
+            let failure = '';
+            try {
+                result = await API.getImageFromUrl(imageUrl);
+                if (!result || result.status !== 'success' || !result.image_data) {
+                    failure = (result && result.error) || 'The image could not be fetched';
+                }
+            } catch (err) {
+                console.error('Error fetching album art from address:', err);
+                failure = err.message || 'The image could not be fetched';
+            }
+            
+            // Another file was opened while the image was on its way: it is not meant for that file
+            if (State.currentFile !== fileAtStart) return;
+            
+            ButtonStatus.clearButtonStatus(button);
+            button.disabled = false;
+            input.disabled = false;
+            
+            if (failure) {
+                this.setArtUrlMessage(failure);
+                input.focus();
+                return;
+            }
+            
+            State.pendingAlbumArt = result.image_data;
+            const artDisplay = document.getElementById('art-display');
+            this.displayAlbumArtWithMetadata(State.pendingAlbumArt, artDisplay);
+            
+            this.hideArtUrlInput(false);
+            document.querySelector('.delete-art-btn').style.display = 'block';
+            document.querySelector('.save-image-btn').style.display = 'block';
+            document.querySelector('.apply-folder-btn').style.display = 'block';
+            
+            showStatusCallback('Image loaded. Click "Apply to file" to save only the image, or "Save all fields to file" to save all changes.', 'success');
+            
+            const saveBtn = document.querySelector('.save-image-btn');
+            if (saveBtn) saveBtn.focus();
         }
     };
 })();
