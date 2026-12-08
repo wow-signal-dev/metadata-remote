@@ -30,12 +30,12 @@ import unicodedata
 
 from mutagen import File
 from mutagen.mp3 import MP3
-from mutagen.id3 import ID3, APIC, TPE1, TPE2, TIT2, TALB, TDRC, TCON, TRCK, TPOS, TCOM, TXXX, ID3NoHeaderError, Frames
+from mutagen.id3 import ID3, APIC, TPE1, TPE2, TIT2, TALB, TDRC, TCON, TRCK, TPOS, TCOM, TXXX, ID3NoHeaderError, Frames, TextFrame
 from mutagen.oggvorbis import OggVorbis
 from mutagen.oggopus import OggOpus
 from mutagen.flac import FLAC, Picture
 from mutagen.mp4 import MP4, MP4Cover
-from mutagen.asf import ASF
+from mutagen.asf import ASF, ASFUnicodeAttribute
 from mutagen.wavpack import WavPack
 from mutagen.wave import WAVE
 from mutagen.apev2 import APETextValue
@@ -746,6 +746,66 @@ class MutagenHandler:
             return [' ']
         return values
     
+    def _is_own_tag(self, audio_file, field: str) -> bool:
+        """
+        Whether a field name is that of a tag the file holds which is neither one of the
+        standard fields nor a custom field: an ID3 frame that is not a plain text frame
+        (a comment COMM::eng, lyrics USLT::eng), an MP4 atom other than a
+        freeform one (the comment atom), an ASF attribute without WM/ (Copyright).
+        Such a tag is written where it is; treated as a custom field its value would
+        go to a new tag of that name (TXXX:COMM::eng) and the tag itself stay as it was.
+        """
+        tags = getattr(audio_file, 'tags', None)
+        if tags is None or field not in tags:
+            return False
+        if isinstance(audio_file, (MP3, WAVE)):
+            # Plain text frames (TPUB, TXXX:...) are written by frame ID below
+            return not (field.startswith('T') and isinstance(tags[field], TextFrame))
+        if isinstance(audio_file, MP4):
+            return not field.startswith('----:')
+        if isinstance(audio_file, ASF):
+            return not field.startswith('WM/')
+        return False
+    
+    def _write_own_tag(self, audio_file, key: str, values: List[str]) -> None:
+        """
+        Give a tag the file holds (see _is_own_tag) new values, in place.
+        
+        Raises:
+            RuntimeError: If the tag does not hold text (or, in an MP4 atom, numbers):
+                such a tag cannot be edited
+        """
+        tags = audio_file.tags
+        if isinstance(audio_file, (MP3, WAVE)):
+            frame = tags[key]
+            text = getattr(frame, 'text', None)
+            if isinstance(text, str):
+                # One text, not a list (lyrics)
+                frame.text = join_values(values)
+            elif isinstance(text, list) and all(isinstance(item, str) for item in text):
+                frame.text = list(values)
+            else:
+                # Also a URL frame: its address is part of the name the frame goes by
+                # (WOAR:http://...), so history and the page would lose track of it
+                raise RuntimeError(f"The field {key} cannot be edited")
+            if hasattr(frame, 'encoding'):
+                frame.encoding = 3  # UTF-8, as for every frame the app writes
+        elif isinstance(audio_file, MP4):
+            current = tags[key]
+            if isinstance(current, list) and all(isinstance(item, str) for item in current):
+                tags[key] = list(values)
+            elif isinstance(current, list) and current and all(isinstance(item, int) and not isinstance(item, bool) for item in current):
+                try:
+                    tags[key] = [int(item.strip()) for item in values]
+                except ValueError:
+                    raise RuntimeError(f"The field {key} must be a number in this format")
+            else:
+                raise RuntimeError(f"The field {key} cannot be edited")
+        elif isinstance(audio_file, ASF):
+            if not all(isinstance(item, ASFUnicodeAttribute) for item in tags[key]):
+                raise RuntimeError(f"The field {key} cannot be edited")
+            tags[key] = list(values)
+    
     def write_metadata(self, filepath: str, metadata: Dict[str, Union[str, List[str]]], 
                       preserve_other_tags: bool = True) -> bool:
         """
@@ -777,11 +837,14 @@ class MutagenHandler:
             # Separate standard fields from custom fields
             standard_fields = {}
             custom_fields = {}
+            own_tags = {}   # tags of the file's own format that are written in place (see _is_own_tag)
         
             for field, value in metadata.items():
                 if field in tag_map:
                     # Existing standard field
                     standard_fields[field] = value
+                elif self._is_own_tag(audio_file, field):
+                    own_tags[field] = value
                 elif isinstance(audio_file, (MP3, WAVE)):
                     # For ID3-based formats, check additional mappings
                     frame_id = self.normalize_field_name(field)
@@ -812,6 +875,9 @@ class MutagenHandler:
             # tag would be dropped on save)
             standard_fields = {field: self._values_for_write(field, value) for field, value in standard_fields.items()}
             custom_fields = {field: self._values_for_write(field, value) for field, value in custom_fields.items()}
+            
+            for field, value in own_tags.items():
+                self._write_own_tag(audio_file, field, self._values_for_write(field, value))
             
             # Special handling for different formats
             if isinstance(audio_file, MP3):
