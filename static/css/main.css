@@ -931,6 +931,16 @@ input:autofill {
     background: none !important;
 }
 
+/* Header buttons that stay switched on (select mode, include subfolders). Their icons
+   are emoji, which take no text colour: the switched-on state is a frame and a tint. */
+#files-select-btn.active,
+.subfolders-btn.active {
+    background: rgba(74, 127, 255, 0.22) !important;
+    box-shadow: inset 0 0 0 1px var(--accent-primary);
+    border-radius: 4px;
+    opacity: 1;
+}
+
 /* Sort controls specific styling */
 .sort-controls {
     display: flex;
@@ -1297,6 +1307,75 @@ input:autofill {
 .file-info {
     flex: 1;
     min-width: 0;
+}
+
+/* Select mode: a checkbox in front of every row, ticked when the row is selected */
+.file-check {
+    display: none;
+    flex-shrink: 0;
+    width: 15px;
+    height: 15px;
+    margin-right: 0.6rem;
+    border: 1px solid var(--text-muted);
+    border-radius: 3px;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    line-height: 1;
+    color: #fff;
+}
+
+.files.select-mode .file-check {
+    display: flex;
+}
+
+#file-list li.selected .file-check {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+}
+
+#file-list li.selected .file-check::after {
+    content: '✓';
+}
+
+/* A note at the top of the list (the list with subfolders was cut off) */
+#file-list li.file-list-notice {
+    cursor: default;
+    display: block;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    white-space: normal;
+}
+
+/* An action offered inside the list ("Show files in subfolders") */
+.file-list-action {
+    background: none;
+    border: 1px solid var(--accent-primary);
+    border-radius: 4px;
+    color: var(--accent-primary);
+    cursor: pointer;
+    font: inherit;
+    padding: 0.4rem 0.75rem;
+}
+
+.file-list-action:hover,
+.file-list-action:focus-visible {
+    background: var(--accent-primary);
+    color: #fff;
+    outline: none;
+}
+
+@media (pointer: coarse) {
+    .file-list-action {
+        min-height: 40px;
+        font-size: 0.9rem;
+    }
+}
+
+#file-list li.file-list-notice:hover {
+    background: none;
+    color: var(--text-muted);
 }
 
 .file-folder {
@@ -3757,6 +3836,11 @@ button:disabled {
     color: var(--accent-primary);
 }
 
+:root[data-theme="light"] #files-select-btn.active,
+:root[data-theme="light"] .subfolders-btn.active {
+    background: rgba(208, 140, 96, 0.3) !important;
+}
+
 :root[data-theme="light"] .control-icon.keyboard-focus {
     outline: 1px solid var(--accent-primary);
     outline-offset: 1px;
@@ -4278,6 +4362,13 @@ label,
 
     .sort-controls {
         margin-left: 0;
+    }
+
+    .file-check {
+        width: 22px;
+        height: 22px;
+        margin-right: 0.75rem;
+        font-size: 15px;
     }
 
     .sort-direction-btn {

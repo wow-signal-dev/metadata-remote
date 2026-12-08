@@ -134,6 +134,25 @@
                 });
             }
             
+            // Select mode: rows show a checkbox, and a click or tap adds or removes the row
+            const selectBtn = document.getElementById('files-select-btn');
+            if (selectBtn) {
+                selectBtn.addEventListener('click', () => {
+                    this.setSelectMode(!State.selectMode);
+                    State.focusedPane = 'files';
+                });
+            }
+            
+            // Include subfolders: list the files of every folder beneath the selected one too.
+            // One switch with a button in the folders header and one in the files header:
+            // it changes what choosing a folder lists, and on a phone only one pane is on screen.
+            document.querySelectorAll('.subfolders-btn').forEach(button => {
+                button.addEventListener('click', () => {
+                    this.setIncludeSubfolders(!State.includeSubfolders);
+                    State.focusedPane = button.id.startsWith('folders') ? 'folders' : 'files';
+                });
+            });
+            
             // Close dropdowns on outside click
             document.addEventListener('click', (e) => {
                 if (!e.target.closest('#files-sort-dropdown') && !e.target.closest('#files-sort-btn')) {
@@ -174,6 +193,42 @@
         },
 
         /**
+         * Switch select mode on or off. The selection itself is left as it is.
+         * @param {boolean} on
+         */
+        setSelectMode(on) {
+            State.selectMode = !!on;
+            const button = document.getElementById('files-select-btn');
+            if (button) {
+                button.classList.toggle('active', State.selectMode);
+                button.setAttribute('aria-pressed', String(State.selectMode));
+                button.title = State.selectMode ? 'Stop selecting several files' : 'Select several files';
+            }
+            const pane = document.getElementById('files-pane');
+            if (pane) pane.classList.toggle('select-mode', State.selectMode);
+        },
+        
+        /**
+         * Switch "Include subfolders" on or off and list the current folder again.
+         * Off whenever the page is loaded: a large library is never walked unasked.
+         * @param {boolean} on
+         */
+        setIncludeSubfolders(on) {
+            State.includeSubfolders = !!on;
+            document.querySelectorAll('.subfolders-btn').forEach(button => {
+                button.classList.toggle('active', State.includeSubfolders);
+                button.setAttribute('aria-pressed', String(State.includeSubfolders));
+                button.title = State.includeSubfolders ? 'Subfolders are included: show each folder alone' : 'Include subfolders';
+            });
+            // Before the user has chosen a folder there is no list to change
+            if (!State.folderChosen) {
+                return Promise.resolve();
+            }
+            // The same folder: files that stay in the list stay selected
+            return this.loadFiles(State.currentPath);
+        },
+        
+        /**
          * Format file size in human-readable format
          * @param {number} bytes - Size in bytes
          * @returns {string} Formatted size
@@ -209,15 +264,30 @@
                 State.selectionAnchor = null;
             }
             State.currentPath = folderPath;
+            // The page lists the library root by itself when it starts: that is not a
+            // choice, and switching "Include subfolders" on must not walk the whole
+            // library because of it
+            if (folderPath !== '' || State.filesListedOnce) {
+                State.folderChosen = true;
+            }
+            State.filesListedOnce = true;
             document.getElementById('file-count').textContent = '(loading...)';
             
             AudioPlayer.stopPlayback();
             
+            // A list with subfolders can take a while: an answer that arrives after
+            // another list was asked for is dropped
+            const requestId = ++State.loadFilesRequestId;
+            
             try {
-                const data = await API.loadFiles(folderPath);
+                const data = await API.loadFiles(folderPath, State.includeSubfolders);
+                if (requestId !== State.loadFilesRequestId) {
+                    return;
+                }
                 
                 // Store the raw file data
                 State.currentFiles = data.files;
+                State.filesTruncated = !!data.truncated;
                 
                 // Update count before filtering
                 document.getElementById('file-count').textContent = `(${data.files.length})`;
@@ -234,6 +304,9 @@
                 }));
                 
             } catch (err) {
+                if (requestId !== State.loadFilesRequestId) {
+                    return;
+                }
                 console.error('Error loading files:', err);
                 UIUtils.showStatus('Error loading files', 'error');
                 document.getElementById('file-count').textContent = '(error)';
@@ -301,10 +374,43 @@
             
             if (!State.currentFiles || State.currentFiles.length === 0) {
                 const li = document.createElement('li');
-                li.textContent = 'No audio files found';
+                li.textContent = State.includeSubfolders ? 'No audio files found in this folder or its subfolders' : 'No audio files found';
                 li.style.color = '#999';
                 li.style.cursor = 'default';
                 list.appendChild(li);
+                
+                // A folder that only holds other folders: offer their files. Shown too
+                // while it is not yet known whether the folder has subfolders.
+                const children = State.treeData[State.currentPath];
+                const mayHaveSubfolders = !children || children.some(child => child.type === 'folder');
+                if (!State.includeSubfolders && State.folderChosen && mayHaveSubfolders) {
+                    const offer = document.createElement('li');
+                    offer.className = 'file-list-notice';
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'file-list-action';
+                    button.id = 'show-subfolder-files';
+                    button.textContent = 'Show files in subfolders';
+                    button.addEventListener('click', () => this.setIncludeSubfolders(true));
+                    offer.appendChild(button);
+                    list.appendChild(offer);
+                    
+                    // The folder's children arrive on their own: take the offer away
+                    // again if it turns out to have no subfolders
+                    if (!children) {
+                        const path = State.currentPath;
+                        let tries = 0;
+                        const timer = setInterval(() => {
+                            const known = State.treeData[path];
+                            if (++tries > 30 || !offer.isConnected) {
+                                clearInterval(timer);
+                            } else if (known) {
+                                clearInterval(timer);
+                                if (!known.some(child => child.type === 'folder')) offer.remove();
+                            }
+                        }, 100);
+                    }
+                }
                 this.setSelection([]);
                 return;
             }
@@ -333,10 +439,24 @@
             }
             const selected = new Set(selection);
             
+            // The server stops a list with subfolders at a limit: say that it is not complete
+            if (State.filesTruncated) {
+                const notice = document.createElement('li');
+                notice.className = 'file-list-notice';
+                notice.textContent = `Only the first ${State.currentFiles.length.toLocaleString('en-US')} files are listed. Choose a folder further down to see the rest.`;
+                list.appendChild(notice);
+            }
+            
             // Render each file
             sortedFiles.forEach(file => {
                 const li = document.createElement('li');
                 li.dataset.filepath = file.path;
+                
+                // Shown in select mode only (CSS); ticked when the row is selected
+                const checkbox = document.createElement('span');
+                checkbox.className = 'file-check';
+                checkbox.setAttribute('aria-hidden', 'true');
+                li.appendChild(checkbox);
                 
                 // The rows are new: keep the selection, and the open file as the focused row
                 if (selected.has(file.path)) {
@@ -535,8 +655,9 @@
         },
         
         /**
-         * A click on a file row. Plain: that file alone, as always. Ctrl or Cmd: the row
-         * joins or leaves the selection. Shift: the range from the anchor to the row.
+         * A click on a file row. Plain: that file alone, as always. Ctrl or Cmd, or any
+         * click in select mode: the row joins or leaves the selection. Shift: the range
+         * from the anchor to the row.
          * The clicked row becomes the focused file and its metadata is loaded.
          * @param {MouseEvent} e - The click
          * @param {string} path - Path of the row's file
@@ -545,7 +666,7 @@
         handleRowClick(e, path, li) {
             if (e.shiftKey) {
                 this.selectRangeTo(path);
-            } else if (e.ctrlKey || e.metaKey) {
+            } else if (e.ctrlKey || e.metaKey || State.selectMode) {
                 if (!State.selectedFiles.includes(path)) {
                     this.setSelection(State.selectedFiles.concat(path));
                     State.selectionAnchor = path;

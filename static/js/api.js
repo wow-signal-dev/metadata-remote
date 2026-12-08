@@ -80,8 +80,9 @@ window.MetadataRemote.API = {
         return this.call(`/tree-search?q=${encodeURIComponent(query)}`);
     },
     
-    async loadFiles(folderPath) {
-        return this.call(`/files/${encodeURIComponent(folderPath)}`);
+    async loadFiles(folderPath, recursive = false) {
+        // recursive: also the files of every folder beneath it (each with its 'folder')
+        return this.call(`/files/${encodeURIComponent(folderPath)}${recursive ? '?recursive=1' : ''}`);
     },
     
     // File operations

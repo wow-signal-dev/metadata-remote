@@ -845,9 +845,46 @@
         },
 
         /**
+         * The icons in the header of each pane, from left to right. The arrow keys move
+         * through them in this order; a new header button only needs an entry here.
+         */
+        headerIcons: {
+            folders: ['subfolders', 'filter', 'sort', 'sort-direction'],
+            files: ['select', 'subfolders', 'filter', 'sort', 'sort-direction']
+        },
+        
+        /**
+         * The button of a header icon
+         * @param {string} pane - 'folders' or 'files'
+         * @param {string} iconType - One of the pane's entries in headerIcons
+         * @returns {HTMLElement|null}
+         */
+        headerIconElement(pane, iconType) {
+            if (!(this.headerIcons[pane] || []).includes(iconType)) return null;
+            const id = iconType === 'sort-direction' ? `${pane}-sort-direction` : `${pane}-${iconType}-btn`;
+            return document.getElementById(id);
+        },
+        
+        /**
+         * Which header icon an element is
+         * @param {HTMLElement} element
+         * @returns {{pane: string, iconType: string}|null}
+         */
+        headerIconOf(element) {
+            for (const pane of Object.keys(this.headerIcons)) {
+                for (const iconType of this.headerIcons[pane]) {
+                    if (this.headerIconElement(pane, iconType) === element) {
+                        return { pane, iconType };
+                    }
+                }
+            }
+            return null;
+        },
+
+        /**
          * Navigate to a specific header icon
          * @param {string} pane - 'folders', 'files', or 'metadata'
-         * @param {string} iconType - 'filter', 'sort', 'sort-direction', or 'help'
+         * @param {string} iconType - 'help', or one of the pane's entries in headerIcons
          */
         navigateToHeaderIcon(pane, iconType) {
             // Clear any existing keyboard focus from list items
@@ -861,22 +898,8 @@
                     State.previousFocusBeforeHelp = { ...State.headerFocus };
                 }
                 targetElement = document.getElementById('help-button');
-            } else if (pane === 'folders') {
-                if (iconType === 'filter') {
-                    targetElement = document.getElementById('folders-filter-btn');
-                } else if (iconType === 'sort') {
-                    targetElement = document.getElementById('folders-sort-btn');
-                } else if (iconType === 'sort-direction') {
-                    targetElement = document.getElementById('folders-sort-direction');
-                }
-            } else if (pane === 'files') {
-                if (iconType === 'filter') {
-                    targetElement = document.getElementById('files-filter-btn');
-                } else if (iconType === 'sort') {
-                    targetElement = document.getElementById('files-sort-btn');
-                } else if (iconType === 'sort-direction') {
-                    targetElement = document.getElementById('files-sort-direction');
-                }
+            } else {
+                targetElement = this.headerIconElement(pane, iconType);
             }
 
             if (targetElement) {
@@ -919,25 +942,11 @@
                 if (activeElement.id === 'help-button') {
                     State.headerFocus = { pane: 'metadata', iconType: 'help' };
                 } 
-                // Check folders pane icons
-                else if (activeElement.id === 'folders-filter-btn') {
-                    State.headerFocus = { pane: 'folders', iconType: 'filter' };
-                } else if (activeElement.id === 'folders-sort-btn') {
-                    State.headerFocus = { pane: 'folders', iconType: 'sort' };
-                } else if (activeElement.id === 'folders-sort-direction') {
-                    State.headerFocus = { pane: 'folders', iconType: 'sort-direction' };
-                }
-                // Check files pane icons
-                else if (activeElement.id === 'files-filter-btn') {
-                    State.headerFocus = { pane: 'files', iconType: 'filter' };
-                } else if (activeElement.id === 'files-sort-btn') {
-                    State.headerFocus = { pane: 'files', iconType: 'sort' };
-                } else if (activeElement.id === 'files-sort-direction') {
-                    State.headerFocus = { pane: 'files', iconType: 'sort-direction' };
-                }
-                // If we still don't have a match, return
+                // Check the icons of the folders and files panes
                 else {
-                    return;
+                    const found = this.headerIconOf(activeElement);
+                    if (!found) return;
+                    State.headerFocus = found;
                 }
             }
 
@@ -1024,33 +1033,13 @@
                     // Go back to the appropriate pane's top item
                     this.returnToPaneFromHeader(pane);
                 }
-            } else if (key === 'ArrowLeft') {
-                if (pane === 'folders') {
-                    if (iconType === 'sort') {
-                        this.navigateToHeaderIcon(pane, 'filter');
-                    } else if (iconType === 'sort-direction') {
-                        this.navigateToHeaderIcon(pane, 'sort');
-                    }
-                } else if (pane === 'files') {
-                    if (iconType === 'sort') {
-                        this.navigateToHeaderIcon(pane, 'filter');
-                    } else if (iconType === 'sort-direction') {
-                        this.navigateToHeaderIcon(pane, 'sort');
-                    }
-                }
-            } else if (key === 'ArrowRight') {
-                if (pane === 'folders') {
-                    if (iconType === 'filter') {
-                        this.navigateToHeaderIcon(pane, 'sort');
-                    } else if (iconType === 'sort') {
-                        this.navigateToHeaderIcon(pane, 'sort-direction');
-                    }
-                } else if (pane === 'files') {
-                    if (iconType === 'filter') {
-                        this.navigateToHeaderIcon(pane, 'sort');
-                    } else if (iconType === 'sort') {
-                        this.navigateToHeaderIcon(pane, 'sort-direction');
-                    }
+            } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+                // To the neighbouring icon of the same pane; the first and the last one are ends
+                const icons = this.headerIcons[pane] || [];
+                const position = icons.indexOf(iconType);
+                const next = position === -1 ? undefined : icons[position + (key === 'ArrowLeft' ? -1 : 1)];
+                if (next) {
+                    this.navigateToHeaderIcon(pane, next);
                 }
             }
         },

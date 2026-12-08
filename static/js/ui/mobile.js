@@ -166,6 +166,13 @@
 
                 if (!this.isMobileLayout() || this.getPane() !== 'folders' || count === 0) return;
 
+                // With "Include subfolders" on, the list already holds everything beneath
+                // the folder: there is nothing left to browse into
+                if (State.includeSubfolders) {
+                    if (State.currentPath === path) this.setPane('files');
+                    return;
+                }
+
                 // The row for the library root's own files ('') has nothing to browse into
                 const hasSubfolders = path === '' ? false : await this.folderHasSubfolders(path);
                 if (hasSubfolders === false && this.getPane() === 'folders' && State.currentPath === path) {
@@ -176,6 +183,8 @@
             fileList.addEventListener('click', (e) => {
                 if (!this.isMobileLayout()) return;
                 if (e.target.closest('.play-button')) return;
+                // In select mode a tap adds or removes the row; the tab bar leads to the metadata
+                if (State.selectMode) return;
                 if (e.target.closest('li[data-filepath]')) {
                     this.setPane('metadata');
                 }

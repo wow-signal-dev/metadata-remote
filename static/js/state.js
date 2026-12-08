@@ -41,6 +41,12 @@ window.MetadataRemote.State = {
     // whose row has the focus and whose metadata was loaded last.
     selectedFiles: [],       // Paths of the selected files, in the order the list shows them
     selectionAnchor: null,   // Path a range (Shift-click, Shift+Arrow) is measured from
+    selectMode: false,       // Select mode: rows show a checkbox, and a click or tap adds or removes the row
+    includeSubfolders: false, // The files pane lists the files of every folder beneath the selected one too
+    folderChosen: false,     // The user has chosen a folder (the root listed at startup does not count)
+    filesListedOnce: false,  // A file list was asked for at least once
+    filesTruncated: false,   // The list with subfolders was cut off at the server's limit
+    loadFilesRequestId: 0,   // Counts file list requests, so that a late answer is dropped
     
     // Theme state
     currentTheme: 'dark',
@@ -100,7 +106,7 @@ window.MetadataRemote.State = {
     lastFolderEnterPress: 0,     // Track last Enter press for double-Enter detection
     
     // Header navigation state
-    headerFocus: null,           // { pane: 'folders'|'files'|'metadata', iconType: 'filter'|'sort'|'sort-direction'|'help' }
+    headerFocus: null,           // { pane: 'folders'|'files'|'metadata', iconType: 'help' or an entry of Keyboard.headerIcons }
     filterInputActive: null,     // 'folders'|'files'|null - tracks which filter input is active
     previousFocusBeforeHelp: null, // Stores focus state before navigating to help icon
     
@@ -132,6 +138,10 @@ window.MetadataRemote.State = {
         this.originalMetadata = {};
         this.selectedFiles = [];
         this.selectionAnchor = null;
+        this.selectMode = false;
+        this.includeSubfolders = false;
+        this.folderChosen = false;
+        this.filesTruncated = false;
         this.currentlyPlayingFile = null;
         
         // Reset new filter/sort state

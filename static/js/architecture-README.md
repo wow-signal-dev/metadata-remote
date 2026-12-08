@@ -76,8 +76,8 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 25 
 15. **navigation/contexts/header-navigation.js** - Placeholder for header navigation (the logic lives in `keyboard.js`)
 16. **navigation/contexts/list-navigation.js** - Arrow key navigation within the folder and file lists
 17. **navigation/contexts/form-navigation.js** - Keyboard navigation within the metadata form
-18. **navigation/keyboard.js** - Keyboard shortcuts, route registration and click-to-edit handling
-19. **files/manager.js** - File listing, filtering, selection of one or several files, metadata loading and filename editing
+18. **navigation/keyboard.js** - Keyboard shortcuts, route registration, click-to-edit handling and the header icons the arrow keys walk through (`headerIcons`)
+19. **files/manager.js** - File listing (with subfolders on request), filtering, selection of one or several files, select mode, metadata loading and filename editing
 20. **metadata/editor.js** - Core metadata editing operations
 21. **metadata/album-art.js** - Album art upload and management
 22. **metadata/inference.js** - Intelligent metadata suggestions
