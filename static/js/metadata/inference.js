@@ -91,6 +91,10 @@
             // here by element ID ("dynamic-..."); there is nothing to suggest for them.
             if (!INFERABLE_FIELDS.includes(field)) return;
             
+            // Suggestions are made for one file. With several files shown there are none.
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            if (Editor && Editor.isSelection()) return;
+            
             if (State.inferenceActive[field]) return;
             
             const loading = document.getElementById(`${field}-loading`);

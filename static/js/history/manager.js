@@ -351,13 +351,8 @@
                     // Always reload the file list
                     await loadFilesCallback(currentPathBefore);
                     
-                    // Reload the current file to show its restored state
-                    if (currentFileBefore) {
-                        const listItem = document.querySelector(`#file-list li[data-filepath="${currentFileBefore}"]`);
-                        if (listItem) {
-                            await loadFileCallback(currentFileBefore, listItem);
-                        }
-                    }
+                    // Reload the current file, or the selection shown, to show its restored state
+                    await this.reloadShown(currentFileBefore);
                     
                     // Update the action in our local state if provided
                     if (result.action) {
@@ -425,13 +420,8 @@
                     // Always reload the file list
                     await loadFilesCallback(currentPathBefore);
                     
-                    // Reload the current file to show its restored state
-                    if (currentFileBefore) {
-                        const listItem = document.querySelector(`#file-list li[data-filepath="${currentFileBefore}"]`);
-                        if (listItem) {
-                            await loadFileCallback(currentFileBefore, listItem);
-                        }
-                    }
+                    // Reload the current file, or the selection shown, to show its restored state
+                    await this.reloadShown(currentFileBefore);
                     
                     // Update the action in our local state if provided
                     if (result.action) {
@@ -463,6 +453,27 @@
                 // Clear processing state
                 State.processingRedoActionId = null;
                 this.updateHistoryList(); // Re-render to clear processing state
+            }
+        },
+        
+        /**
+         * After an undo or redo: read what the metadata pane shows again. With several
+         * files selected that is the selection; otherwise the file that was open, if
+         * it is still listed.
+         * @param {string|null} currentFileBefore - The file that was open before the action
+         */
+        async reloadShown(currentFileBefore) {
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            if (Editor && Editor.isSelection()) {
+                await Editor.reloadPane();
+                return;
+            }
+            if (currentFileBefore) {
+                const listItem = Array.from(document.querySelectorAll('#file-list li[data-filepath]'))
+                    .find(row => row.dataset.filepath === currentFileBefore);
+                if (listItem) {
+                    await loadFileCallback(currentFileBefore, listItem);
+                }
             }
         },
         

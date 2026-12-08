@@ -314,6 +314,8 @@ const AudioMetadataEditor = {
             if (State.loadFileDebounceTimer) {
                 clearTimeout(State.loadFileDebounceTimer);
             }
+            // The load started below shows the selection too, if several files are selected
+            FilesManager.cancelPendingSelectionLoad();
             
             const filepath = item.dataset.filepath;
             if (filepath) {
@@ -342,6 +344,8 @@ const AudioMetadataEditor = {
     
     handleFilenameEditClick() {
         if (!State.currentFile) return;
+        // Several files are shown: there is no one name to change
+        if (MetadataEditor.isSelection()) return;
         
         document.getElementById('current-filename').style.display = 'none';
         document.querySelector('.filename-edit').style.display = 'flex';

@@ -121,6 +121,89 @@
         },
         
         /**
+         * Whether the metadata pane shows a selection of several files
+         * @returns {boolean}
+         */
+        isSelection() {
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            return !!(Editor && Editor.isSelection());
+        },
+        
+        /**
+         * The files album art is written to (see Editor.targetFiles)
+         * @returns {Array<string>}
+         */
+        targetFiles() {
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            return Editor ? Editor.targetFiles() : (State.currentFile ? [State.currentFile] : []);
+        },
+        
+        /**
+         * Show the buttons for an image that is waiting to be saved. A selection has
+         * one apply button ("Apply to N files"); one file has "file" and "folder".
+         */
+        showPendingArtButtons() {
+            document.querySelector('.delete-art-btn').style.display = 'block';
+            document.querySelector('.save-image-btn').style.display = 'block';
+            document.querySelector('.apply-folder-btn').style.display = this.isSelection() ? 'none' : 'block';
+        },
+        
+        /**
+         * Show the album art of a selection of several files: the image if every file
+         * has the same one, "Multiple images" if they differ or only some files have
+         * one, "No album art" if none has any.
+         * @param {Object|null} summary - Summary of the selection; null clears the display
+         */
+        showSelectionArt(summary) {
+            const artDisplay = document.getElementById('art-display');
+            const deleteBtn = document.querySelector('.delete-art-btn');
+            const saveImageBtn = document.querySelector('.save-image-btn');
+            const applyFolderBtn = document.querySelector('.apply-folder-btn');
+            if (!artDisplay) return;
+            
+            const art = (summary && summary.art) || { state: 'none', count: 0, supported: 0 };
+            const total = summary ? summary.filesRead : 0;
+            const noneCanHoldArt = !!summary && art.supported === 0;
+            
+            State.pendingAlbumArt = null;
+            State.currentAlbumArt = null;
+            saveImageBtn.style.display = 'none';
+            applyFolderBtn.style.display = 'none';
+            deleteBtn.style.display = art.count > 0 ? 'block' : 'none';
+            
+            ['.upload-btn', '.url-art-btn'].forEach(selector => {
+                const button = document.querySelector(selector);
+                if (!button) return;
+                button.disabled = noneCanHoldArt;
+                button.style.opacity = noneCanHoldArt ? '0.5' : '1';
+                // The wording keeps the button disabled when the form is switched back on (UI.Utilities.setFormEnabled)
+                button.title = noneCanHoldArt ? 'The format of these files does not support embedded album art' : '';
+            });
+            
+            const placeholder = (text, faded) => {
+                artDisplay.innerHTML = '';
+                const box = document.createElement('div');
+                box.className = 'album-art-placeholder';
+                if (faded) box.style.opacity = '0.5';
+                box.textContent = text;
+                artDisplay.appendChild(box);
+            };
+            
+            if (noneCanHoldArt) {
+                placeholder('Album art not supported for these files', true);
+            } else if (art.state === 'same' && art.image) {
+                State.currentAlbumArt = art.image;
+                this.displayAlbumArtWithMetadata(`data:image/jpeg;base64,${art.image}`, artDisplay);
+            } else if (art.state === 'mixed' || art.state === 'same') {
+                placeholder(art.count < total
+                    ? `Multiple images (${art.count} of ${total} files have one)`
+                    : 'Multiple images');
+            } else {
+                placeholder('No album art');
+            }
+        },
+        
+        /**
          * Handle album art file upload
          * @param {Event} event - File input change event
          */
@@ -134,9 +217,7 @@
                 
                 const artDisplay = document.getElementById('art-display');
                 this.displayAlbumArtWithMetadata(State.pendingAlbumArt, artDisplay);
-                document.querySelector('.delete-art-btn').style.display = 'block';
-                document.querySelector('.save-image-btn').style.display = 'block';
-                document.querySelector('.apply-folder-btn').style.display = 'block';
+                this.showPendingArtButtons();
                 
                 showStatusCallback('Image loaded. Click "Save Image" to save only the image, or "Save" to save all changes.', 'success');
             };
@@ -144,11 +225,64 @@
             
             event.target.value = '';
         },
+        
+        /**
+         * Write album art to every file of the selection shown, or remove it from them
+         * @param {HTMLElement} button - The button that was pressed
+         * @param {string|null} art - Image as a data URL; null removes the album art
+         * @param {string} busyText - Shown on the button while the request runs
+         */
+        async writeArtToSelection(button, art, busyText) {
+            const targets = this.targetFiles();
+            if (!targets.length) return;
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            
+            button.disabled = true;
+            setFormEnabledCallback(false);
+            ButtonStatus.showButtonStatus(button, busyText, 'processing');
+            
+            try {
+                const result = await API.applyArtToFiles(targets, art);
+                const outcome = UIUtils.describeFolderResult(result, art ? 'Applied to' : 'Deleted from');
+                
+                if (outcome.ok) {
+                    ButtonStatus.showButtonStatus(button, outcome.message, outcome.type, 3000);
+                    if (outcome.partial) {
+                        button.title = (result.errors || []).join('\n');
+                    }
+                    State.pendingAlbumArt = null;
+                    loadHistoryCallback();
+                    
+                    // The album art as the files now hold it, once the status has been seen
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                    await Editor.refreshSelection([], undefined, true);
+                    
+                    const uploadBtn = document.querySelector('.upload-btn');
+                    if (uploadBtn && !uploadBtn.disabled) uploadBtn.focus();
+                } else {
+                    ButtonStatus.showButtonStatus(button, result.error || 'Error', 'error');
+                }
+            } catch (err) {
+                console.error('Error writing album art to the selected files:', err);
+                ButtonStatus.showButtonStatus(button, Editor.describeFilesError(err, 'Error'), 'error');
+            }
+            
+            button.disabled = false;
+            setFormEnabledCallback(true);
+        },
 
         /**
          * Delete album art from file immediately
          */
         async deleteAlbumArt() {
+            if (this.isSelection()) {
+                // No file has album art: there is only the image that was waiting to be saved
+                if (State.multiSummary && State.multiSummary.art && State.multiSummary.art.count === 0) {
+                    this.showSelectionArt(State.multiSummary);
+                    return;
+                }
+                return this.writeArtToSelection(document.querySelector('.delete-art-btn'), null, 'Deleting...');
+            }
             if (!State.currentFile) return;
             
             const button = document.querySelector('.delete-art-btn');
@@ -189,6 +323,10 @@
          * Save album art to current file
          */
         async saveAlbumArt() {
+            if (this.isSelection()) {
+                if (!State.pendingAlbumArt) return;
+                return this.writeArtToSelection(document.querySelector('.save-image-btn'), State.pendingAlbumArt, 'Applying...');
+            }
             if (!State.currentFile || !State.pendingAlbumArt) return;
             
             const button = document.querySelector('.save-image-btn');
@@ -228,6 +366,8 @@
          * Apply album art to all files in folder
          */
         async applyArtToFolder() {
+            // A selection has no "Apply to folder": its one button writes to the selected files
+            if (this.isSelection()) return;
             if (!State.currentFile || (!State.pendingAlbumArt && !State.currentAlbumArt)) return;
             
             const button = document.querySelector('.apply-folder-btn');
@@ -241,7 +381,7 @@
                 return;
             }
             
-            const folderPath = State.currentFile.substring(0, State.currentFile.lastIndexOf('/'));
+            const folderPath = window.MetadataRemote.Metadata.Editor.openFileFolder();
             
             button.disabled = true;
             setFormEnabledCallback(false);
@@ -317,7 +457,7 @@
         showArtUrlInput() {
             const box = document.getElementById('art-url-box');
             const controls = document.querySelector('.album-art-controls');
-            if (!box || !controls || !State.currentFile) return;
+            if (!box || !controls || !this.targetFiles().length) return;
             
             controls.style.display = 'none';
             box.style.display = 'flex';
@@ -372,7 +512,7 @@
         async submitArtUrl() {
             const input = document.getElementById('art-url-input');
             const button = document.querySelector('.art-url-fetch-btn');
-            if (!input || !button || button.disabled || !State.currentFile) return;
+            if (!input || !button || button.disabled || !this.targetFiles().length) return;
             
             const imageUrl = input.value.trim();
             if (!imageUrl) {
@@ -381,7 +521,8 @@
                 return;
             }
             
-            const fileAtStart = State.currentFile;
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            const shownAtStart = Editor.targetKey();
             this.setArtUrlMessage('');
             button.disabled = true;
             input.disabled = true;
@@ -399,8 +540,8 @@
                 failure = err.message || 'The image could not be fetched';
             }
             
-            // Another file was opened while the image was on its way: it is not meant for that file
-            if (State.currentFile !== fileAtStart) return;
+            // Another file or selection was opened while the image was on its way: it is not meant for that
+            if (Editor.targetKey() !== shownAtStart) return;
             
             ButtonStatus.clearButtonStatus(button);
             button.disabled = false;
@@ -417,9 +558,7 @@
             this.displayAlbumArtWithMetadata(State.pendingAlbumArt, artDisplay);
             
             this.hideArtUrlInput(false);
-            document.querySelector('.delete-art-btn').style.display = 'block';
-            document.querySelector('.save-image-btn').style.display = 'block';
-            document.querySelector('.apply-folder-btn').style.display = 'block';
+            this.showPendingArtButtons();
             
             showStatusCallback('Image loaded. Click "Apply to file" to save only the image, or "Save all fields to file" to save all changes.', 'success');
             

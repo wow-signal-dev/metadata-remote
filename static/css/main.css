@@ -2283,6 +2283,54 @@ input[type="file"] {
     display: none;
 }
 
+/* Several files in the metadata pane */
+
+/* The line above the fields: what a write will do, what could not be read */
+.selection-notice {
+    margin-bottom: 1rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border-light);
+    border-radius: 6px;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    line-height: 1.4;
+}
+
+.selection-notice-problem {
+    margin-top: 0.25rem;
+    color: var(--warning);
+    overflow-wrap: anywhere;
+}
+
+/* "8 files" in the heading is not a name that can be changed */
+.filename-display.no-rename,
+.filename-display.no-rename:hover {
+    cursor: default;
+    background: rgba(255, 255, 255, 0.02);
+    color: inherit;
+    transform: none;
+}
+
+/* A field that does not hold the same in every selected file: "(multiple values)" */
+.metadata input.mixed-values::placeholder {
+    font-style: italic;
+    opacity: 0.85;
+}
+
+/* Why a field of a selection cannot be edited */
+.field-note {
+    margin-top: 0.25rem;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    line-height: 1.3;
+}
+
+/* Buttons a selection does not offer */
+.new-field-actions .btn[hidden],
+.field-edit-btn[hidden] {
+    display: none;
+}
+
 
 /* New apply field controls styling */
 .apply-field-controls {

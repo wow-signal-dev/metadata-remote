@@ -37,6 +37,10 @@
     let showInferenceSuggestionsCallback = null;
     let hideInferenceSuggestionsCallback = null;
     
+    // Timer of a metadata pane load that a change of the selection asked for
+    let selectionTimer = null;
+    const SELECTION_DELAY = 300;
+    
     window.MetadataRemote.Files.Manager = {
         /**
          * Initialize the files manager with required callbacks
@@ -49,6 +53,11 @@
             
             // Set up the new file controls instead of the old filter box
             this.setupFileControls();
+            
+            // The metadata pane follows the selection
+            document.addEventListener('mdrm:selection-changed', (e) => {
+                this.selectionChanged((e.detail && e.detail.paths) || []);
+            });
         },
         
         /**
@@ -193,11 +202,18 @@
         },
 
         /**
-         * Switch select mode on or off. The selection itself is left as it is.
+         * Switch select mode on or off. Switching on leaves the selection as it is.
+         * Switching off goes back to the focused file, as Escape does: without the
+         * checkboxes a selection of several files is easy to overlook, and what is
+         * selected is what the metadata pane writes to.
          * @param {boolean} on
          */
         setSelectMode(on) {
+            const wasOn = State.selectMode;
             State.selectMode = !!on;
+            if (wasOn && !State.selectMode && State.selectedFiles.length > 1) {
+                this.collapseSelection();
+            }
             const button = document.getElementById('files-select-btn');
             if (button) {
                 button.classList.toggle('active', State.selectMode);
@@ -260,8 +276,12 @@
             // A selection belongs to one folder's list: another folder starts without one.
             // A reload of the same folder (after a rename, a write, an undo) keeps it by path.
             if (folderPath !== State.currentPath) {
+                const hadSelection = State.selectedFiles.length > 0;
                 State.selectedFiles = [];
                 State.selectionAnchor = null;
+                if (hadSelection) {
+                    document.dispatchEvent(new CustomEvent('mdrm:selection-changed', { detail: { paths: [] } }));
+                }
             }
             State.currentPath = folderPath;
             // The page lists the library root by itself when it starts: that is not a
@@ -700,8 +720,9 @@
          * Load metadata for a specific file
          * @param {string} filepath - Path to the file
          * @param {HTMLElement} listItem - The list item element
+         * @param {Object} [options] - keepPendingLoad: leave a debounced folder or file load pending
          */
-        async loadFile(filepath, listItem) {
+        async loadFile(filepath, listItem, options) {
             // Increment request ID to track this as the latest request
             const requestId = ++State.loadFileRequestId;
             
@@ -721,15 +742,31 @@
                 window.MetadataRemote.Metadata.TransitionController.stopAllMonitoring();
             }
             
-            if (State.loadFileDebounceTimer) {
+            if (State.loadFileDebounceTimer && !(options && options.keepPendingLoad)) {
                 clearTimeout(State.loadFileDebounceTimer);
                 State.loadFileDebounceTimer = null;
             }
             
-            selectFileItemCallback(listItem);
+            // Without a row: the file is not in the list as shown (another folder, a filter)
+            if (listItem) {
+                selectFileItemCallback(listItem);
+            }
+            this.cancelPendingSelectionLoad();
             
             State.currentFile = filepath;
             State.originalFilename = filepath.split('/').pop();
+            
+            // Several files are selected: this one is the focused file, and the pane
+            // shows what the selected files have in common
+            if (State.selectedFiles.length > 1) {
+                return this.loadSelection();
+            }
+            
+            State.selectionShown = false;
+            State.multiSummary = null;
+            if (window.MetadataRemote.Metadata && window.MetadataRemote.Metadata.Editor) {
+                window.MetadataRemote.Metadata.Editor.applyTargetLabels();
+            }
             document.getElementById('current-filename').textContent = State.originalFilename;
             document.getElementById('no-file-message').style.display = 'none';
             document.getElementById('metadata-section').style.display = 'block';
@@ -748,7 +785,7 @@
                 controls.classList.remove('visible');
             });
             
-            if (listItem.classList.contains('keyboard-focus')) {
+            if (listItem && listItem.classList.contains('keyboard-focus')) {
                 UIUtils.showStatus('Loading metadata...', 'success');
             }
             
@@ -883,7 +920,7 @@
                 
                 UIUtils.setFormEnabled(true);
                 
-                if (listItem.classList.contains('keyboard-focus')) {
+                if (listItem && listItem.classList.contains('keyboard-focus')) {
                     UIUtils.hideStatus();
                 }
             } catch (err) {
@@ -897,6 +934,156 @@
                     document.getElementById('metadata-loading-indicator').style.display = 'none';
                     document.getElementById('metadata-content-wrapper').style.display = '';
                 }
+            }
+        },
+        
+        // =============================
+        // Several files in the metadata pane
+        // =============================
+        
+        /**
+         * The selection changed. With several files selected the metadata pane shows
+         * what they have in common, a moment after the last change (a held Shift+Arrow
+         * changes it many times a second). When a selection of several is reduced to
+         * one file or to none, the pane goes back to one file.
+         * @param {Array<string>} paths - The selected files
+         */
+        selectionChanged(paths) {
+            if (paths.length > 1) {
+                this.cancelPendingSelectionLoad();
+                selectionTimer = setTimeout(() => {
+                    selectionTimer = null;
+                    this.loadSelection();
+                }, SELECTION_DELAY);
+            } else if (State.selectionShown) {
+                this.cancelPendingSelectionLoad();
+                selectionTimer = setTimeout(() => {
+                    selectionTimer = null;
+                    this.showFocusedFile();
+                }, SELECTION_DELAY);
+            } else {
+                // One file, and the pane shows one file: whoever selected it loads it
+                this.cancelPendingSelectionLoad();
+            }
+        },
+        
+        /**
+         * Drop a pane load that a change of the selection asked for and that has not
+         * started. For callers that load the pane themselves.
+         */
+        cancelPendingSelectionLoad() {
+            if (selectionTimer) {
+                clearTimeout(selectionTimer);
+                selectionTimer = null;
+            }
+        },
+        
+        /**
+         * Show one file in the metadata pane again: the selected one, else the focused one.
+         */
+        showFocusedFile() {
+            if (State.selectedFiles.length > 1) {
+                return this.loadSelection();
+            }
+            const path = State.selectedFiles[0] || State.currentFile;
+            if (!path) return Promise.resolve();
+            const row = this.fileRows().find(candidate => candidate.dataset.filepath === path) || null;
+            // A folder or file that is about to be loaded (app.js debounces both with one
+            // timer) is not to be dropped for this
+            return this.loadFile(path, row, { keepPendingLoad: true });
+        },
+        
+        /**
+         * Show the selected files in the metadata pane: the fields with the value all
+         * of them share, or marked as holding several values; their album art.
+         * An answer that arrives after another load was started is dropped.
+         */
+        async loadSelection() {
+            const paths = State.selectedFiles.slice();
+            if (paths.length < 2) {
+                return this.showFocusedFile();
+            }
+            
+            this.cancelPendingSelectionLoad();
+            const requestId = ++State.loadFileRequestId;
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            const AlbumArt = window.MetadataRemote.Metadata.AlbumArt;
+            
+            // From here on the pane belongs to the selection; until the answer is there,
+            // nothing can be written (see Editor.targetFiles)
+            State.selectionShown = true;
+            State.multiSummary = null;
+            
+            ['title', 'artist', 'album', 'albumartist', 'date', 'genre', 'composer', 'track', 'disc'].forEach(field => {
+                if (window.MetadataRemote.Metadata.Inference) {
+                    window.MetadataRemote.Metadata.Inference.hideInferenceSuggestions(field);
+                }
+            });
+            if (window.MetadataRemote.Metadata.TransitionController) {
+                window.MetadataRemote.Metadata.TransitionController.stopAllMonitoring();
+            }
+            
+            document.getElementById('current-filename').textContent = `${paths.length} files`;
+            document.getElementById('no-file-message').style.display = 'none';
+            document.getElementById('metadata-section').style.display = 'block';
+            document.getElementById('metadata-loading-indicator').style.display = 'flex';
+            document.getElementById('metadata-content-wrapper').style.display = 'none';
+            
+            window.MetadataRemote.UI.ButtonStatus.clearAllButtonStatuses();
+            this.cancelFilenameEdit();
+            UIUtils.hideStatus();
+            Editor.applyTargetLabels();
+            
+            State.currentAlbumArt = null;
+            State.pendingAlbumArt = null;
+            
+            UIUtils.setFormEnabled(false);
+            
+            let failure = null;
+            try {
+                const summary = await API.getMetadataSummary(paths);
+                if (requestId !== State.loadFileRequestId) {
+                    return;
+                }
+                
+                summary.paths = paths;
+                State.multiSummary = summary;
+                
+                const data = Editor.selectionMetadata(summary);
+                State.originalMetadata = Editor.originalValues(data);
+                State.metadata = data;
+                Editor.renderMetadataFields(data);
+                Editor.showSelectionNotice(summary);
+                
+                if (AlbumArt) {
+                    AlbumArt.hideArtUrlInput(false);
+                    AlbumArt.showSelectionArt(summary);
+                }
+            } catch (err) {
+                if (requestId !== State.loadFileRequestId) {
+                    return;
+                }
+                console.error('Error loading the metadata of the selected files:', err);
+                failure = err;
+                
+                // Nothing of the file shown before may stay on screen under "N files"
+                const empty = { standard_fields: {}, existing_standard_fields: {}, all_fields: {} };
+                State.originalMetadata = {};
+                State.metadata = empty;
+                Editor.renderMetadataFields(empty);
+                Editor.showSelectionNotice(null, err.message || 'The selected files could not be read');
+                if (AlbumArt) {
+                    AlbumArt.hideArtUrlInput(false);
+                    AlbumArt.showSelectionArt(null);
+                }
+            }
+            
+            document.getElementById('metadata-loading-indicator').style.display = 'none';
+            document.getElementById('metadata-content-wrapper').style.display = '';
+            UIUtils.setFormEnabled(true);
+            
+            if (failure) {
+                UIUtils.showStatus(failure.message || 'Error loading metadata', 'error');
             }
         },
         

@@ -56,6 +56,16 @@
         'date': { display: 'Year', placeholder: 'Enter year', group: 'numbers' }
     };
     
+    // Tag families as the summary of a selection names them, for the note under a
+    // field that belongs to one family alone
+    const tagFamilyNames = {
+        id3: 'ID3 (MP3, WAV)',
+        vorbis: 'Vorbis (FLAC, OGG, Opus)',
+        mp4: 'MP4 (M4A, M4B)',
+        asf: 'WMA',
+        apev2: 'WavPack'
+    };
+    
     // HTML escape function to prevent XSS and display issues
     function escapeHtml(unsafe) {
         if (unsafe === null || unsafe === undefined) return '';
@@ -192,10 +202,320 @@
             }
         },
         
+        // =============================
+        // What the pane shows and writes to: one file, or a selection of several
+        // =============================
+        
         /**
-         * Setup metadata field change listeners
+         * Whether the metadata pane shows (or is loading) a selection of several files
+         * @returns {boolean}
          */
-         
+        isSelection() {
+            return !!State.selectionShown;
+        },
+        
+        /**
+         * The files a write from the metadata pane goes to: the file shown, or the
+         * selected files when the pane shows a selection. Every write path asks here.
+         * Empty while the pane does not show what is selected: no file open, a
+         * selection that is still being read, or one that has changed since.
+         * @returns {Array<string>} Paths
+         */
+        targetFiles() {
+            if (!this.isSelection()) {
+                return State.currentFile ? [State.currentFile] : [];
+            }
+            const shown = State.multiSummary;
+            if (!shown || shown.paths.length !== State.selectedFiles.length) return [];
+            if (shown.paths.some((path, i) => path !== State.selectedFiles[i])) return [];
+            return shown.paths.slice();
+        },
+        
+        /**
+         * Text that is the same for as long as the pane shows the same file or files.
+         * For answers that arrive late (an image being fetched).
+         * @returns {string}
+         */
+        targetKey() {
+            if (!this.isSelection()) return State.currentFile || '';
+            return State.multiSummary ? State.multiSummary.paths.join('\n') : '\n';
+        },
+        
+        /**
+         * "8 files", for the texts of a pane that shows a selection
+         * @returns {string}
+         */
+        selectionLabel() {
+            const count = State.multiSummary ? State.multiSummary.paths.length : State.selectedFiles.length;
+            return `${count.toLocaleString('en-US')} files`;
+        },
+        
+        /**
+         * The folder that "Folder" buttons write to: the one the open file is in.
+         * (With subfolders included, or after another folder was chosen, that is
+         * not the folder the files pane lists.)
+         * @returns {string}
+         */
+        openFileFolder() {
+            const file = State.currentFile || '';
+            return file.includes('/') ? file.substring(0, file.lastIndexOf('/')) : '';
+        },
+        
+        /**
+         * The reason a write to several files failed, from the server's answer
+         * @param {Error} err - Error thrown by API.call
+         * @param {string} fallback - Text to use when the server gave none
+         * @returns {string}
+         */
+        describeFilesError(err, fallback) {
+            const reasons = (err && err.data && err.data.errors) || [];
+            if (reasons.length === 1) return reasons[0];
+            if (reasons.length > 1) return `${reasons[0]} (and ${reasons.length - 1} more)`;
+            return (err && err.message) || fallback;
+        },
+        
+        /**
+         * A summary of several files (POST /metadata/summary) in the shape of one
+         * file's metadata, so that the pane is drawn by the code that draws one file.
+         * A field whose values are not the same in every file has no value here.
+         * @param {Object} summary
+         * @returns {Object}
+         */
+        selectionMetadata(summary) {
+            const standard = { values: {} };
+            const existing = {};
+            standardFields.forEach(field => {
+                const entry = (summary.standard_fields || {})[field] || {};
+                standard[field] = entry.same ? (entry.value || '') : '';
+                standard.values[field] = entry.same ? (entry.values || []) : [];
+                if (entry.count > 0) existing[field] = standard[field];
+            });
+            
+            const allFields = {};
+            (summary.fields || []).forEach(entry => {
+                allFields[entry.field_id] = {
+                    display_name: entry.display_name,
+                    value: entry.same ? (entry.value || '') : '',
+                    values: entry.same ? (entry.values || []) : [],
+                    is_editable: !!entry.editable,
+                    field_type: entry.field_type,
+                    native: !!entry.native,
+                    family: entry.family
+                };
+            });
+            
+            const formats = summary.formats || [];
+            return Object.assign({
+                status: 'success',
+                format: formats.length === 1 ? formats[0] : 'mixed',
+                standard_fields: standard,
+                existing_standard_fields: existing,
+                all_fields: allFields
+            }, standard);
+        },
+        
+        /**
+         * The values the pane starts from, by field: an input that differs from its
+         * entry has been edited.
+         * @param {Object} data - Metadata of one file, or selectionMetadata()
+         * @returns {Object}
+         */
+        originalValues(data) {
+            const original = {};
+            standardFields.forEach(field => { original[field] = data[field] || ''; });
+            Object.entries(data.all_fields || {}).forEach(([fieldId, fieldInfo]) => {
+                if (fieldInfo.value !== undefined && fieldInfo.value !== null && !standardFields.includes(fieldId)) {
+                    original[fieldId] = fieldInfo.value;
+                }
+            });
+            return original;
+        },
+        
+        /**
+         * A field's entry in the summary of the selection shown
+         * @param {string} field - Field ID
+         * @param {Object} [summary] - Defaults to the summary shown
+         * @returns {Object|null} {count, same, value, values, ...}
+         */
+        summaryEntry(field, summary = State.multiSummary) {
+            if (!summary) return null;
+            if (this.isStandardField(field)) {
+                return (summary.standard_fields || {})[field.toLowerCase()] || null;
+            }
+            return (summary.fields || []).find(entry => entry.field_id === field) || null;
+        },
+        
+        /**
+         * Mark the fields of a selection that do not hold the same in every file:
+         * they are shown empty, with "(multiple values)" where the text would be.
+         * Fields of one file, and fields that are the same, get their usual hint back.
+         */
+        markMixedFields() {
+            const total = State.multiSummary ? State.multiSummary.filesRead : 0;
+            document.querySelectorAll('#standard-fields-container input[data-field], #dynamic-fields-container input[data-field]').forEach(input => {
+                const field = input.dataset.field;
+                const entry = this.isSelection() ? this.summaryEntry(field) : null;
+                const mixed = !!entry && !entry.same && entry.count > 0;
+                
+                let hint = '';
+                if (standardFieldsInfo[field]) {
+                    hint = standardFieldsInfo[field].placeholder;
+                } else if (dynamicFields.has(field) && dynamicFields.get(field).is_editable) {
+                    hint = `Enter ${dynamicFields.get(field).display_name}`;
+                }
+                
+                input.placeholder = mixed ? '(multiple values)' : hint;
+                input.classList.toggle('mixed-values', mixed);
+                if (mixed) {
+                    input.title = entry.count < total
+                        ? `${entry.count} of ${total} files have this field`
+                        : 'The files hold different values';
+                    input.dataset.mixedTitle = 'true';
+                } else if (input.dataset.mixedTitle) {
+                    input.title = '';
+                    delete input.dataset.mixedTitle;
+                }
+            });
+        },
+        
+        /**
+         * Set the texts and buttons that name what is written to: one file, or the
+         * files of the selection shown. Called whenever the pane is drawn.
+         */
+        applyTargetLabels() {
+            const selection = this.isSelection();
+            const files = selection ? this.selectionLabel() : '';
+            const setText = (selector, text) => {
+                const element = document.querySelector(selector);
+                if (element) element.textContent = text;
+            };
+            const setShown = (selector, shown) => {
+                const element = document.querySelector(selector);
+                if (element) element.hidden = !shown;
+            };
+            
+            // The name of a file can be changed; "8 files" cannot
+            const filename = document.getElementById('current-filename');
+            if (filename) {
+                filename.classList.toggle('no-rename', selection);
+                filename.title = '';
+            }
+            
+            // Per field: one button in place of "File" and "Folder"
+            if (selection) {
+                document.querySelectorAll('.apply-field-controls').forEach(controls => {
+                    controls.querySelectorAll('.apply-field-label, .apply-folder-btn-new, .folder-confirmation').forEach(element => element.remove());
+                    const content = controls.querySelector('.apply-file-btn .btn-status-content');
+                    if (content) content.textContent = `Apply to ${files}`;
+                });
+            }
+            
+            setText('.save-btn .btn-status-content', selection ? `Save changes to ${files}` : 'Save all fields to file');
+            setText('.save-image-btn .btn-status-content', selection ? `Apply to ${files}` : 'Apply to file');
+            setText('#new-field-save-file', selection ? `Save to ${files}` : 'Save to File');
+            setShown('#new-field-save-folder', !selection);
+            if (selection) {
+                const applyArtToFolder = document.querySelector('.apply-folder-btn');
+                if (applyArtToFolder) applyArtToFolder.style.display = 'none';
+            }
+            
+            if (!selection) {
+                this.showSelectionNotice(null);
+            }
+        },
+        
+        /**
+         * The line above the fields of a selection: what a write will do, the files
+         * that could not be read, and the outcome of the last write if it was not clean.
+         * @param {Object|null} summary - null hides the line (one file is shown)
+         * @param {string} [failure] - Shown instead, when the selection could not be read
+         */
+        showSelectionNotice(summary, failure) {
+            const notice = document.getElementById('selection-notice');
+            if (!notice) return;
+            notice.textContent = '';
+            notice.classList.remove('has-problem');
+            if (!this.isSelection() || (!summary && !failure)) {
+                notice.style.display = 'none';
+                return;
+            }
+            
+            const addLine = (text, problem, title) => {
+                const line = document.createElement('div');
+                line.textContent = text;
+                if (problem) line.className = 'selection-notice-problem';
+                if (title) line.title = title;
+                notice.appendChild(line);
+                if (problem) notice.classList.add('has-problem');
+            };
+            
+            if (failure) {
+                addLine(failure, true);
+            } else {
+                addLine(`Changes are written to all ${this.selectionLabel()}. A field left at "(multiple values)" is not changed.`);
+                const errors = summary.errors || [];
+                if (errors.length) {
+                    addLine(`${errors.length} of them could not be read: ${errors[0]}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ''}`, true, errors.join('\n'));
+                }
+            }
+            if (this.selectionOutcome) {
+                addLine(this.selectionOutcome.text, true, this.selectionOutcome.details);
+                this.selectionOutcome = null;
+            }
+            notice.style.display = '';
+        },
+        
+        /**
+         * Keep the outcome of a write to the selection that did not reach every file,
+         * to be shown above the fields when the pane is drawn next.
+         * @param {string} verb - e.g. 'Deleted from'
+         * @param {Object} result - The server's answer
+         */
+        noteSelectionOutcome(verb, result) {
+            const errors = (result && result.errors) || [];
+            if (!errors.length) return;
+            this.selectionOutcome = {
+                text: `${verb} ${result.filesUpdated || 0} files; ${errors.length} failed: ${errors[0]}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ''}`,
+                details: errors.join('\n')
+            };
+        },
+        
+        /**
+         * Read the selection shown once more and show what the given fields hold now.
+         * The other fields are left as they are, with whatever has been typed in them.
+         * @param {Array<string>} fields - Field IDs that were written
+         * @param {Object} [sent] - {fieldId: text that was sent}
+         * @param {boolean} [withArt] - Also show the album art as it is now
+         */
+        async refreshSelection(fields, sent, withArt) {
+            const shown = State.multiSummary;
+            if (!this.isSelection() || !shown) return;
+            const generation = State.loadFileRequestId;
+            try {
+                const summary = await API.getMetadataSummary(shown.paths);
+                // Another file or selection has been loaded in the meantime
+                if (generation !== State.loadFileRequestId || !this.isSelection()) return;
+                summary.paths = shown.paths;
+                State.multiSummary = summary;
+                
+                (fields || []).forEach(field => {
+                    const entry = this.summaryEntry(field, summary);
+                    if (!entry) return;
+                    this.showStoredFields({
+                        [field]: { value: entry.same ? (entry.value || '') : '', values: entry.same ? (entry.values || []) : [] }
+                    }, sent);
+                });
+                this.markMixedFields();
+                this.showSelectionNotice(summary);
+                
+                if (withArt && window.MetadataRemote.Metadata.AlbumArt) {
+                    window.MetadataRemote.Metadata.AlbumArt.showSelectionArt(summary);
+                }
+            } catch (err) {
+                console.error('Error reading the selected files after saving:', err);
+            }
+        },
+        
         /**
          * Hide apply controls for a specific field
          * @param {string} field - Field name
@@ -263,6 +583,9 @@
          * @param {Function} showButtonStatus - Callback to show button status
          */
         async save(showButtonStatus) {
+            if (this.isSelection()) {
+                return this.saveSelection(showButtonStatus);
+            }
             if (!State.currentFile) return;
             
             // Store the currently focused element
@@ -377,10 +700,116 @@
         },
         
         /**
+         * "Save changes to N files": write the fields that were edited, and album art
+         * that is waiting, to every file of the selection. One request, and so one
+         * history entry, per field. A field that was not edited is not written, so a
+         * field showing "(multiple values)" keeps what each file holds.
+         * @param {Function} showButtonStatus - Callback to show button status
+         */
+        async saveSelection(showButtonStatus) {
+            const targets = this.targetFiles();
+            if (!targets.length) return;
+            
+            const previouslyFocused = document.activeElement;
+            const button = document.querySelector('.save-btn');
+            
+            const edits = [];
+            document.querySelectorAll('#standard-fields-container input[data-field], #dynamic-fields-container input[data-field]').forEach(input => {
+                const field = input.dataset.field;
+                if (input.disabled) return;
+                if (!this.isStandardField(field) && !(dynamicFields.get(field) || {}).is_editable) return;
+                if (input.value === (State.originalMetadata[field] || '')) return;
+                const value = input.value.trim();
+                edits.push({ field, value: value === ' ' ? '' : value });
+            });
+            const art = State.pendingAlbumArt;
+            
+            if (!edits.length && !art) {
+                showButtonStatus(button, 'No changes to save', 'warning', 2000);
+                return;
+            }
+            
+            UIUtils.setFormEnabled(false);
+            showButtonStatus(button, `Saving to ${this.selectionLabel()}...`, 'processing');
+            
+            const written = [];
+            const sent = {};
+            const problems = [];
+            let partial = false;
+            
+            for (const { field, value } of edits) {
+                try {
+                    const outcome = UIUtils.describeFolderResult(await API.applyFieldToFiles(targets, field, value));
+                    if (outcome.ok) {
+                        written.push(field);
+                        sent[field] = value;
+                        partial = partial || outcome.partial;
+                    } else {
+                        problems.push(`${field}: not saved`);
+                    }
+                } catch (err) {
+                    console.error(`Error saving ${field} to the selected files:`, err);
+                    problems.push(`${field}: ${this.describeFilesError(err, 'not saved')}`);
+                }
+            }
+            
+            let artWritten = false;
+            if (art) {
+                try {
+                    const outcome = UIUtils.describeFolderResult(await API.applyArtToFiles(targets, art));
+                    artWritten = outcome.ok;
+                    partial = partial || outcome.partial;
+                    if (!outcome.ok) problems.push('Album art: not saved');
+                } catch (err) {
+                    console.error('Error saving album art to the selected files:', err);
+                    problems.push(`Album art: ${this.describeFilesError(err, 'not saved')}`);
+                }
+                if (artWritten) State.pendingAlbumArt = null;
+            }
+            
+            await this.refreshSelection(written, sent, artWritten);
+            written.forEach(field => this.hideFieldControls(field));
+            
+            const total = edits.length + (art ? 1 : 0);
+            if (problems.length) {
+                console.warn('Saving to the selected files finished with errors:', problems);
+                showButtonStatus(button, problems.length === total && total === 1
+                    ? problems[0]
+                    : `${problems.length} of ${total} changes not saved`, problems.length === total ? 'error' : 'warning', 5000);
+                button.title = problems.join('\n');
+            } else if (partial) {
+                showButtonStatus(button, 'Saved, but some files failed', 'warning', 5000);
+            } else {
+                showButtonStatus(button, `Saved to ${this.selectionLabel()}!`, 'success', 3000);
+            }
+            
+            if (written.length || artWritten) {
+                loadHistoryCallback();
+            }
+            UIUtils.setFormEnabled(true);
+            
+            if (previouslyFocused && previouslyFocused.id && document.getElementById(previouslyFocused.id)) {
+                const element = document.getElementById(previouslyFocused.id);
+                element.focus();
+                if (element.tagName === 'INPUT') {
+                    element.dataset.editing = 'false';
+                    element.readOnly = true;
+                }
+            }
+        },
+        
+        /**
          * Reset form to original values
          * @param {Function} showButtonStatus - Callback to show button status
          */
         async resetForm(showButtonStatus) {
+            if (this.isSelection()) {
+                // Read the selection again: every field and the album art as the files hold them
+                const button = document.querySelector('.clear-btn');
+                await window.MetadataRemote.Files.Manager.loadSelection();
+                showButtonStatus(button, '', 'success', 2000);
+                return;
+            }
             if (!State.currentFile) return;
             
             // Store the currently focused element
@@ -473,6 +902,9 @@
          * @param {Function} showButtonStatus - Callback to show button status
          */
         async saveFieldToFile(field, showButtonStatus) {
+            if (this.isSelection()) {
+                return this.applyFieldToSelection(field, showButtonStatus);
+            }
             if (!State.currentFile) {
                 return;
             }
@@ -547,12 +979,66 @@
         },
         
         /**
+         * "Apply to N files": write one field to every file of the selection
+         * @param {string} field - Field ID
+         * @param {Function} showButtonStatus - Callback to show button status
+         */
+        async applyFieldToSelection(field, showButtonStatus) {
+            const targets = this.targetFiles();
+            if (!targets.length) return;
+            
+            const button = Array.from(document.querySelectorAll('.apply-file-btn')).find(candidate => candidate.dataset.field === field);
+            const input = Array.from(document.querySelectorAll('.metadata input[data-field]')).find(candidate => candidate.dataset.field === field);
+            if (!button || !input) return;
+            
+            const typed = input.value.trim();
+            const value = typed === ' ' ? '' : typed;
+            
+            button.disabled = true;
+            showButtonStatus(button, `Applying to ${this.selectionLabel()}...`, 'processing');
+            
+            try {
+                const result = await API.applyFieldToFiles(targets, field, value);
+                const outcome = UIUtils.describeFolderResult(result);
+                
+                if (outcome.ok) {
+                    showButtonStatus(button, outcome.partial ? `${outcome.message}: ${result.errors[0]}` : outcome.message, outcome.type, 3000);
+                    
+                    // The field as the files now hold it; other fields keep what was typed in them
+                    await this.refreshSelection([field], { [field]: value });
+                    setTimeout(() => {
+                        if (input.value === (State.originalMetadata[field] || '')) {
+                            this.hideFieldControls(field);
+                        }
+                    }, 1000);
+                    
+                    loadHistoryCallback();
+                    
+                    input.focus();
+                    if (input.dataset.dynamic !== 'true') {
+                        input.dataset.editing = 'false';
+                        input.readOnly = true;
+                    }
+                } else {
+                    showButtonStatus(button, result.error || 'Failed to apply', 'error');
+                }
+            } catch (err) {
+                console.error(`Error applying ${field} to the selected files:`, err);
+                showButtonStatus(button, this.describeFilesError(err, 'Error applying to the files'), 'error');
+            }
+            
+            button.disabled = false;
+        },
+        
+        /**
          * Apply field value to all files in folder
          * @param {string} field - Field name to apply
          * @param {Function} showButtonStatus - Callback to show button status
          * @param {Function} setFormEnabled - Callback to enable/disable form
          */
         async applyFieldToFolder(field, showButtonStatus, setFormEnabled) {
+            // A selection has no "Folder" button: its one button writes to the selected files
+            if (this.isSelection()) return;
             if (!State.currentFile) return;
             
             const button = document.querySelector(`.apply-folder-btn-new[data-field="${field}"]`);
@@ -565,7 +1051,7 @@
             const value = input.value.trim();
             if (!value && value !== '') return; // Allow empty string to clear field
             
-            const folderPath = State.currentFile.substring(0, State.currentFile.lastIndexOf('/'));
+            const folderPath = this.openFileFolder();
             const labelElement = document.querySelector(`label[for="${input.id}"]`);
             const fieldLabel = labelElement ? labelElement.textContent : field;
             
@@ -627,9 +1113,23 @@
          */
         reloadCurrentFile(onlyIfFile) {
             if (onlyIfFile && State.currentFile !== onlyIfFile) return;
-            if (State.currentFile && window.MetadataRemote.Files && window.MetadataRemote.Files.Manager) {
-                window.MetadataRemote.Files.Manager.loadFile(State.currentFile, State.selectedListItem);
+            return this.reloadPane();
+        },
+        
+        /**
+         * Read what the pane shows from the server again: the file, or the selection
+         * @returns {Promise}
+         */
+        reloadPane() {
+            const Files = window.MetadataRemote.Files && window.MetadataRemote.Files.Manager;
+            if (!Files) return Promise.resolve();
+            if (this.isSelection()) {
+                return Files.loadSelection();
             }
+            if (State.currentFile) {
+                return Files.loadFile(State.currentFile, State.selectedListItem);
+            }
+            return Promise.resolve();
         },
         
         /**
@@ -708,6 +1208,9 @@
          * @param {string} [sent] - The text that was sent
          */
         async refreshStoredField(field, sent) {
+            if (this.isSelection()) {
+                return this.refreshSelection([field], sent === undefined ? undefined : { [field]: sent });
+            }
             const file = State.currentFile;
             if (!file) return;
             try {
@@ -743,7 +1246,10 @@
          */
         renderStandardFields(metadata) {
             // Check if this is an M4B file for narrator label
-            const isM4B = State.currentFile && State.currentFile.toLowerCase().endsWith('.m4b');
+            const shownFiles = this.isSelection()
+                ? ((State.multiSummary && State.multiSummary.paths) || [])
+                : (State.currentFile ? [State.currentFile] : []);
+            const isM4B = shownFiles.length > 0 && shownFiles.every(path => path.toLowerCase().endsWith('.m4b'));
             
             const container = document.getElementById('standard-fields-container');
             if (!container) {
@@ -1041,6 +1547,11 @@
             
             // Update keyboard navigation
             this.updateNavigableElements();
+            
+            // One file or a selection: the buttons say which, and the fields of a
+            // selection that differ between its files are marked
+            this.applyTargetLabels();
+            this.markMixedFields();
         },
         
         /**
@@ -1070,6 +1581,7 @@
                                      data-editing="false"
                                      value="${escapeHtml(fieldInfo.value || '')}"
                                      ${!fieldInfo.is_editable ? 'readonly' : ''}
+                                     ${!fieldInfo.is_editable && this.isSelection() ? 'data-locked="true"' : ''}
                                      ${fieldInfo.field_type === 'binary' ? 'disabled' : ''}>`;
             }
             
@@ -1093,6 +1605,9 @@
                             </div>
                             <div class="inference-suggestions" id="dynamic-${safeId}-suggestions"></div>
                         </div>
+                        ${this.isSelection() && fieldInfo.native && !fieldInfo.is_editable ? `
+                            <div class="field-note">Cannot be edited here: this field exists only in ${escapeHtml(tagFamilyNames[fieldInfo.family] || 'one kind of')} tags, and the selection holds other formats too.</div>
+                        ` : ''}
                     </div>
                     ${fieldInfo.is_editable ? `
                         <div class="apply-field-controls" data-field="${escapeHtml(fieldId)}">
@@ -1322,7 +1837,9 @@
                     // Other formats have more issues with spaces
                     return {
                         valid: true,
-                        warning: `Field names with spaces have compatibility issues in ${currentFormat.toUpperCase()} format. Strongly recommend using "${suggestion}" instead.`,
+                        warning: currentFormat === 'mixed'
+                            ? `Field names with spaces have compatibility issues in some formats. Strongly recommend using "${suggestion}" instead.`
+                            : `Field names with spaces have compatibility issues in ${currentFormat.toUpperCase()} format. Strongly recommend using "${suggestion}" instead.`,
                         suggestion: suggestion
                     };
                 }
@@ -1413,17 +1930,24 @@
                 }
             }
             
+            // With a selection shown, the one button writes to the selected files
+            const selection = this.isSelection();
+            const targets = this.targetFiles();
+            if (!targets.length) return;
+            
             try {
                 const data = {};
                 data[fieldName] = fieldValue;
                 
-                if (applyToFolder) {
-                    const folderPath = State.currentFile.substring(0, State.currentFile.lastIndexOf('/'));
-                    const result = await API.applyFieldToFolder(folderPath, fieldName, fieldValue);
+                if (applyToFolder || selection) {
+                    const result = selection
+                        ? await API.applyFieldToFiles(targets, fieldName, fieldValue)
+                        : await API.applyFieldToFolder(this.openFileFolder(), fieldName, fieldValue);
                     const outcome = UIUtils.describeFolderResult(result, 'Created field in');
                     
                     if (outcome.ok) {
                         UIUtils.showStatus(outcome.message, outcome.type);
+                        if (selection) this.noteSelectionOutcome('Created the field in', result);
                         
                         // For folder creation, we still need to reload to show the field in current file
                         // This is acceptable as it's less frequent than deletion
@@ -1434,10 +1958,8 @@
                             loadHistoryCallback();
                         }
                         
-                        // Reload current file to show new field
-                        if (window.MetadataRemote.Files && window.MetadataRemote.Files.Manager) {
-                            window.MetadataRemote.Files.Manager.loadFile(State.currentFile, State.selectedListItem);
-                        }
+                        // Read the file or the selection again to show the new field
+                        this.reloadPane();
                     } else {
                         UIUtils.showStatus(result.error || 'Failed to create field', 'error');
                     }
@@ -1542,7 +2064,7 @@
             } catch (err) {
                 console.error('Error creating field:', err);
                 // Extract the actual error message if available
-                const errorMessage = err.message || 'Error creating field';
+                const errorMessage = selection ? this.describeFilesError(err, 'Error creating field') : (err.message || 'Error creating field');
                 UIUtils.showStatus(errorMessage, 'error');
             }
         },
@@ -1896,12 +2418,20 @@
             // Determine confirmation text based on field type
             const confirmText = isGroupedField ? 'Delete from:' : 'Delete field from:';
             
-            // Update confirmation UI to show file/folder options
+            // Update confirmation UI to show file/folder options; with a selection
+            // shown, the one choice is its files
+            if (this.isSelection()) {
+                confirmUI.innerHTML = `
+                    <span class="confirm-text">${confirmText}</span>
+                    <button type="button" class="inline-choice-btn inline-choice-file inline-choice-selection" onclick="window.MetadataRemote.Metadata.Editor.confirmBatchDelete('${fieldId.replace(/'/g, "\\'").replace(/"/g, "&quot;")}')">${escapeHtml(this.selectionLabel())}</button>
+                `;
+            } else {
             confirmUI.innerHTML = `
                 <span class="confirm-text">${confirmText}</span>
                 <button type="button" class="inline-choice-btn inline-choice-file" onclick="window.MetadataRemote.Metadata.Editor.deleteFromFile('${fieldId.replace(/'/g, "\\'").replace(/"/g, "&quot;")}')">file</button>
                 <button type="button" class="inline-choice-btn inline-choice-folder" onclick="window.MetadataRemote.Metadata.Editor.confirmBatchDelete('${fieldId.replace(/'/g, "\\'").replace(/"/g, "&quot;")}')">folder</button>
             `;
+            }
             
             // Focus on safer option
             confirmUI.querySelector('.inline-choice-file').focus();
@@ -1955,6 +2485,11 @@
          * @param {string} fieldId - Field ID to delete
          */
         async deleteFromFile(fieldId) {
+            // A selection is deleted from as a whole
+            if (this.isSelection()) {
+                return this.confirmBatchDelete(fieldId);
+            }
+            
             const confirmUI = document.querySelector('.delete-confirmation');
             const deleteBtn = document.querySelector(`button[onclick*="deleteField('${fieldId}')"]`) || 
                               document.querySelector(`.dynamic-field[data-field-id="${fieldId}"] .delete-field-btn`);
@@ -2085,16 +2620,25 @@
                 }
             } catch (error) {
                 console.error('Error deleting field:', error);
-                UIUtils.showStatus('Failed to delete field', 'error');
+                // error.message is the server's reason ("Permission denied", "Field not found", ...)
+                UIUtils.showStatus(error.message || 'Failed to delete field', 'error');
             }
         },
 
 
         /**
-         * Confirm batch field deletion for entire folder
+         * Delete a field from every file of the open file's folder or, with a
+         * selection shown, from every selected file
          * @param {string} fieldId - Field ID to delete
          */
         async confirmBatchDelete(fieldId) {
+            const selection = this.isSelection();
+            const targets = this.targetFiles();
+            if (!targets.length) {
+                this.cancelDelete(fieldId);
+                return;
+            }
+            
             // Check if another batch operation is in progress
             if (window.MetadataRemote.batchOperationInProgress) {
                 UIUtils.showStatus('Another batch operation is in progress', 'warning');
@@ -2146,10 +2690,20 @@
             }
             
             try {
-                const folderPath = State.currentPath || '';
-                const result = await API.deleteFieldFromFolder(folderPath, fieldId);
+                const result = selection
+                    ? await API.deleteFieldFromFiles(targets, fieldId)
+                    : await API.deleteFieldFromFolder(this.openFileFolder(), fieldId);
+                
+                if ((result.status === 'success' || result.status === 'partial') && !result.filesUpdated) {
+                    // Nothing was deleted: not a success to report
+                    throw new Error(selection
+                        ? 'None of the selected files has this field'
+                        : 'No file in the folder has this field');
+                }
                 
                 if (result.status === 'success' || result.status === 'partial') {
+                    if (selection) this.noteSelectionOutcome('Deleted the field from', result);
+                    
                     // Show success checkmark briefly
                     if (deleteBtn) {
                         deleteBtn.innerHTML = '<span class="status-icon success">✓</span>';
@@ -2173,9 +2727,7 @@
                         const currentFocusedPane = State.focusedPane;
                         
                         // Reload to show updated state
-                        if (window.MetadataRemote.Files?.Manager) {
-                            window.MetadataRemote.Files.Manager.loadFile(State.currentFile, State.selectedListItem);
-                        }
+                        this.reloadPane();
                         if (loadHistoryCallback) {
                             loadHistoryCallback();
                         }
@@ -2215,7 +2767,7 @@
                 
             } catch (err) {
                 console.error('Error in batch field deletion:', err);
-                UIUtils.showStatus(err.message || 'Error deleting field from folder', 'error');
+                UIUtils.showStatus(this.describeFilesError(err, 'Error deleting field from folder'), 'error');
                 
                 // Restore delete button
                 if (deleteBtn) {

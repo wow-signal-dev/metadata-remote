@@ -149,6 +149,7 @@
                 
                 if (e.target.tagName === 'INPUT' && e.target.type === 'text' && 
                     e.target.closest('.metadata') && e.target.dataset.editing === 'false' &&
+                    e.target.dataset.locked !== 'true' &&
                     !e.target.classList.contains('oversized-field-input')) {
                     
                     
@@ -280,6 +281,11 @@
                                     // Click the button to open modal
                                     e.preventDefault();
                                     e.target.click();
+                                    return;
+                                }
+                                
+                                // A field that cannot be edited for the selection stays as it is
+                                if (e.target.dataset.locked === 'true') {
                                     return;
                                 }
                                 

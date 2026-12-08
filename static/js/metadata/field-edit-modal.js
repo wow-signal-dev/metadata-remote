@@ -188,10 +188,20 @@
             this.triggerElement = triggerElement;
             
             // Update modal header with proper escaping
-            // Extract just the filename from the full path
-            const filename = State.currentFile ? State.currentFile.split('/').pop() : 'Unknown file';
+            // Extract just the filename from the full path; a selection is named by its size
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            const selection = Editor.isSelection();
+            const filename = selection
+                ? Editor.selectionLabel()
+                : (State.currentFile ? State.currentFile.split('/').pop() : 'Unknown file');
             this.filenameEl.textContent = filename;
             this.fieldnameEl.textContent = fieldInfo.display_name || fieldId;
+            
+            // A selection has one apply button, for its files, and none for the folder
+            const applyText = selection ? `Apply to ${Editor.selectionLabel()}` : 'Apply to file';
+            this.applyFileBtn.querySelector('.btn-status-content').textContent = applyText;
+            this.applyFileBtn.setAttribute('aria-label', selection ? `Apply changes to the ${Editor.selectionLabel()} selected` : 'Apply changes to current file');
+            this.applyFolderBtn.hidden = selection;
             
             // Warn for very large content
             if (this.originalContent.length > 10 * 1024 * 1024) { // 10MB
@@ -272,6 +282,8 @@
                         // Attach event listeners
                         if (window.MetadataRemote.Metadata.Editor) {
                             window.MetadataRemote.Metadata.Editor.attachFieldEventListeners(input, this.currentField);
+                            // A field of a selection that differs between its files says so again
+                            window.MetadataRemote.Metadata.Editor.markMixedFields();
                         }
                         
                         // Store element for focus
@@ -365,7 +377,7 @@
         handleTabNavigation(e) {
             // Get all focusable elements within the modal
             const focusableElements = this.box.querySelectorAll(
-                'textarea, button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+                'textarea, button:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"])'
             );
             
             if (focusableElements.length === 0) return;
@@ -405,7 +417,7 @@
          * Navigate between action buttons with arrow keys
          */
         navigateButtons(direction) {
-            const buttons = this.box.querySelectorAll('.field-edit-actions button:not([disabled])');
+            const buttons = this.box.querySelectorAll('.field-edit-actions button:not([disabled]):not([hidden])');
             if (buttons.length === 0) return;
             
             const currentButton = document.activeElement;
@@ -470,15 +482,30 @@
             // Show processing state
             ButtonStatus.showButtonStatus(button, 'Saving...', 'processing');
             
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            const selection = Editor.isSelection();
+            const targets = Editor.targetFiles();
+            
             try {
+                if (!targets.length) {
+                    throw new Error('The selection has changed');
+                }
+                
                 // Create metadata object
                 const data = {};
                 data[field] = value;
                 
-                // Call API
-                const result = await API.setMetadata(State.currentFile, data);
+                // Call API: the file, or every file of the selection shown
+                let result;
+                let outcome = null;
+                if (selection) {
+                    result = await API.applyFieldToFiles(targets, field, value);
+                    outcome = UIUtils.describeFolderResult(result);
+                } else {
+                    result = await API.setMetadata(State.currentFile, data);
+                }
                 
-                if (result.status === 'success') {
+                if (outcome ? outcome.ok : result.status === 'success') {
                     // Update state
                     State.originalMetadata[field] = value;
                     
@@ -493,11 +520,19 @@
                         dynamicFields.set(field, fieldInfo);
                     }
                     
-                    // The field as the file now holds it
-                    window.MetadataRemote.Metadata.Editor.showStoredFields(result.fields);
+                    // The field as the file now holds it, or the files of the selection
+                    if (selection) {
+                        Editor.refreshSelection([field]);
+                    } else {
+                        Editor.showStoredFields(result.fields);
+                    }
                     
                     // Show success
-                    ButtonStatus.showButtonStatus(button, 'Saved!', 'success', 2000);
+                    if (outcome) {
+                        ButtonStatus.showButtonStatus(button, outcome.message, outcome.type, 2000);
+                    } else {
+                        ButtonStatus.showButtonStatus(button, 'Saved!', 'success', 2000);
+                    }
                     
                     // Close modal after delay
                     setTimeout(() => this.close(), 1500);
@@ -511,7 +546,7 @@
                 }
             } catch (err) {
                 console.error('Error saving field:', err);
-                ButtonStatus.showButtonStatus(button, err.message || 'Error', 'error');
+                ButtonStatus.showButtonStatus(button, selection ? Editor.describeFilesError(err, 'Error') : (err.message || 'Error'), 'error');
                 
                 // Re-enable buttons
                 button.disabled = false;
@@ -526,7 +561,9 @@
             const button = this.applyFolderBtn;
             const field = this.currentField;
             const value = this.textarea.value;
-            const folderPath = State.currentPath || '';
+            // The folder of the open file (not the one the files pane lists, which can be another)
+            const folderPath = window.MetadataRemote.Metadata.Editor.openFileFolder();
+            if (window.MetadataRemote.Metadata.Editor.isSelection()) return;
             
             // Disable buttons and form
             button.disabled = true;

@@ -354,6 +354,8 @@
             // Attach event listeners
             if (window.MetadataRemote.Metadata.Editor) {
                 window.MetadataRemote.Metadata.Editor.attachFieldEventListeners(input, fieldId);
+                // A field of a selection that differs between its files says so again
+                window.MetadataRemote.Metadata.Editor.markMixedFields();
             }
             
             // Make sure the input is in editing mode

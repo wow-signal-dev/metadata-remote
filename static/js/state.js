@@ -47,6 +47,8 @@ window.MetadataRemote.State = {
     filesListedOnce: false,  // A file list was asked for at least once
     filesTruncated: false,   // The list with subfolders was cut off at the server's limit
     loadFilesRequestId: 0,   // Counts file list requests, so that a late answer is dropped
+    selectionShown: false,   // The metadata pane shows (or is loading) the selection of several files, not one file
+    multiSummary: null,      // While the metadata pane shows several files: the server's summary of them, with 'paths' (the files it describes). null while the pane shows one file
     
     // Theme state
     currentTheme: 'dark',
@@ -142,6 +144,8 @@ window.MetadataRemote.State = {
         this.includeSubfolders = false;
         this.folderChosen = false;
         this.filesTruncated = false;
+        this.selectionShown = false;
+        this.multiSummary = null;
         this.currentlyPlayingFile = null;
         
         // Reset new filter/sort state

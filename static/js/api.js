@@ -145,7 +145,43 @@ window.MetadataRemote.API = {
         });
     },
     
-    // Inference operations
+    // Operations on a selection of files (at most 5,000 paths per request)
+    
+    // What the selected files have in common: per field whether it is the same in all
+    // of them, and the state of their album art. Nothing is written.
+    async getMetadataSummary(paths) {
+        return this.call('/metadata/summary', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ paths: paths })
+        });
+    },
+    
+    async applyFieldToFiles(paths, field, value) {
+        return this.call('/apply-field-to-files', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ paths: paths, field: field, value: value })
+        });
+    },
+    
+    async deleteFieldFromFiles(paths, fieldId) {
+        return this.call('/delete-field-from-files', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({ paths: paths, fieldId: fieldId })
+        });
+    },
+    
+    // art: a data URL; null removes the album art of the files
+    async applyArtToFiles(paths, art) {
+        return this.call('/apply-art-to-files', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(art ? { paths: paths, art: art } : { paths: paths, removeArt: true })
+        });
+    },
+    
     // History operations
     async loadHistory() {
         return this.call('/history');

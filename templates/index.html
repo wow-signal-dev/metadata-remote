@@ -152,6 +152,9 @@
                     
                     <div id="metadata-content-wrapper">
                     
+                    <!-- Shown while several files are selected: what a write will do, and what could not be read -->
+                    <div class="selection-notice" id="selection-notice" role="status" style="display: none;"></div>
+                    
                     <div class="album-art-section">
                         <div class="album-art-container">
                             <div id="art-display">
@@ -241,14 +244,12 @@
                         <div class="new-field-actions">
                             <button type="button" 
                                     class="btn btn-primary" 
-                                    onclick="window.MetadataRemote.Metadata.Editor.createNewField(false)">
-                                Save to File
-                            </button>
+                                    id="new-field-save-file"
+                                    onclick="window.MetadataRemote.Metadata.Editor.createNewField(false)">Save to File</button>
                             <button type="button" 
                                     class="btn btn-secondary" 
-                                    onclick="window.MetadataRemote.Metadata.Editor.createNewField(true)">
-                                Save to Folder
-                            </button>
+                                    id="new-field-save-folder"
+                                    onclick="window.MetadataRemote.Metadata.Editor.createNewField(true)">Save to Folder</button>
                             <button type="button" 
                                     class="btn btn-cancel" 
                                     onclick="window.MetadataRemote.Metadata.Editor.cancelNewField()">
