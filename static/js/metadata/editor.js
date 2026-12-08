@@ -327,6 +327,9 @@
                         }
                     });
                     
+                    // The fields that changed, as the file now holds them
+                    this.showStoredFields(result.fields, data);
+                    
                     this.hideAllApplyControls();
                     
                     // Hide controls for dynamic fields too
@@ -511,6 +514,9 @@
                         dynamicFields.set(field, fieldInfo);
                     }
                     
+                    // The field as the file now holds it
+                    this.showStoredFields(result.fields, data);
+                    
                     // Hide controls after successful save
                     setTimeout(() => {
                         this.hideFieldControls(field);
@@ -581,6 +587,9 @@
                         this.hideFieldControls(field);
                     }, 1000);
                     
+                    // The field as this file now holds it
+                    this.refreshStoredField(field, normalizedValue);
+                    
                     loadHistoryCallback();
                     
                     // Maintain focus on the field
@@ -624,6 +633,102 @@
         },
         
         /**
+         * The note beside a field's label that says how many values the field holds.
+         * Several values are shown in the one input, joined with "; ", so without the
+         * note two values look the same as one value with a semicolon in it.
+         * Hidden for a field with fewer than two values; the values are in its tooltip.
+         * @param {string} field - Field ID
+         * @param {string[]} values - The stored values
+         * @returns {string} HTML
+         */
+        valueCountHtml(field, values) {
+            const list = Array.isArray(values) ? values : [];
+            const several = list.length > 1;
+            return `<span class="value-count" data-count-for="${escapeHtml(field)}"` +
+                   ` title="${several ? escapeHtml(list.join('\n')) : ''}"` +
+                   ` aria-label="${several ? escapeHtml(`${list.length} values: ${list.join(', ')}`) : ''}"` +
+                   `${several ? '' : ' hidden'}>${several ? `${list.length} values` : ''}</span>`;
+        },
+        
+        /**
+         * Update the note of a field that is already on the page
+         * @param {string} field - Field ID
+         * @param {string[]} values - The stored values
+         */
+        setValueCount(field, values) {
+            const list = Array.isArray(values) ? values : [];
+            const several = list.length > 1;
+            // Compared as text: a field ID is not always valid selector text
+            document.querySelectorAll('.value-count').forEach(note => {
+                if (note.getAttribute('data-count-for') !== field) return;
+                note.textContent = several ? `${list.length} values` : '';
+                note.title = several ? list.join('\n') : '';
+                note.setAttribute('aria-label', several ? `${list.length} values: ${list.join(', ')}` : '');
+                note.hidden = !several;
+            });
+        },
+        
+        /**
+         * Show what the file holds after a save. What is stored can differ from what
+         * was typed ("a;b ;" is stored as the values "a" and "b", shown as "a; b").
+         * @param {Object} fields - {fieldId: {value: joined text, values: string[]}}
+         * @param {Object} [sent] - {fieldId: text that was sent}; a field the user has
+         *                          typed in since is left as it is
+         */
+        showStoredFields(fields, sent) {
+            Object.entries(fields || {}).forEach(([field, stored]) => {
+                if (!stored || typeof stored.value !== 'string') return;
+                const element = Array.from(document.querySelectorAll('[data-field]'))
+                    .find(el => el.dataset.field === field && (el.tagName === 'INPUT' || el.classList.contains('oversized-field-button')));
+                
+                if (element && element.tagName === 'INPUT') {
+                    const typed = element.value.trim();
+                    if (sent && sent[field] !== undefined && typed !== String(sent[field]).trim()) {
+                        return;
+                    }
+                    element.value = stored.value;
+                } else if (element) {
+                    element.setAttribute('data-value', stored.value);
+                }
+                
+                State.originalMetadata[field] = stored.value;
+                if (dynamicFields.has(field)) {
+                    const fieldInfo = dynamicFields.get(field);
+                    fieldInfo.value = stored.value;
+                    fieldInfo.values = stored.values;
+                }
+                this.setValueCount(field, stored.values);
+            });
+        },
+        
+        /**
+         * Read one field of the current file from the server and show what it holds.
+         * For saves that do not answer with the stored values (apply to folder).
+         * @param {string} field - Field ID
+         * @param {string} [sent] - The text that was sent
+         */
+        async refreshStoredField(field, sent) {
+            const file = State.currentFile;
+            if (!file) return;
+            try {
+                const data = await API.getMetadata(file);
+                if (State.currentFile !== file) return;
+                let stored = null;
+                if (this.isStandardField(field)) {
+                    const key = field.toLowerCase();
+                    stored = { value: data[key] || '', values: (data.values && data.values[key]) || [] };
+                } else if (data.all_fields && data.all_fields[field]) {
+                    stored = { value: data.all_fields[field].value || '', values: data.all_fields[field].values || [] };
+                }
+                if (stored) {
+                    this.showStoredFields({ [field]: stored }, sent === undefined ? undefined : { [field]: sent });
+                }
+            } catch (err) {
+                console.error(`Error reading ${field} after saving:`, err);
+            }
+        },
+        
+        /**
          * Check if a field is one of the 9 standard fields
          * @param {string} fieldId - Field ID to check
          * @returns {boolean} True if standard field
@@ -654,6 +759,9 @@
             // Check standard_fields property
             const standardFields = metadata.standard_fields || {};
             
+            // The stored values of each standard field, as lists
+            const storedValues = standardFields.values || {};
+            
             // Group fields for special rendering
             const numberFields = [];
             const regularFields = [];
@@ -680,17 +788,19 @@
                 if (hasValue || this.shouldAlwaysShowField(field)) {
                     const fieldValue = standardFields[field] || existingFields[field] || '';
                     
+                    const values = storedValues[field] || [];
+                    
                     if (info.group === 'numbers') {
-                        numberFields.push({ field, info, value: fieldValue });
+                        numberFields.push({ field, info, value: fieldValue, values });
                     } else {
-                        regularFields.push({ field, info, value: fieldValue });
+                        regularFields.push({ field, info, value: fieldValue, values });
                     }
                 }
             });
             
             // Render regular fields
-            regularFields.forEach(({ field, info, value }) => {
-                this.renderStandardField(container, field, info, value);
+            regularFields.forEach(({ field, info, value, values }) => {
+                this.renderStandardField(container, field, info, value, values);
             });
             
             // Render grouped number fields if any exist
@@ -705,7 +815,7 @@
             return false;
         },
         
-        renderStandardField(container, field, info, value) {
+        renderStandardField(container, field, info, value, values) {
             const isOversized = value && value.length >= 100;
             
             // Create the field element (input or button based on size)
@@ -723,6 +833,7 @@
                     <div class="form-group-wrapper">
                         <div class="label-with-delete">
                             <label for="${field}">${info.display}</label>
+                            ${this.valueCountHtml(field, values)}
                             <button type="button" class="delete-field-btn" 
                                     onclick="window.MetadataRemote.Metadata.Editor.deleteField('${field.replace(/'/g, "\\'").replace(/"/g, "&quot;")}')" 
                                     title="Delete ${escapeHtml(field)} metadata">
@@ -804,11 +915,12 @@
             const groupHtml = `<div class="form-group-three-column">`;
             
             let groupContent = groupHtml;
-            fields.forEach(({ field, info, value }) => {
+            fields.forEach(({ field, info, value, values }) => {
                 groupContent += `
                     <div class="form-group-wrapper">
                         <div class="label-with-delete">
                             <label for="${field}">${info.display}</label>
+                            ${this.valueCountHtml(field, values)}
                             <button type="button" class="delete-field-btn" 
                                     onclick="window.MetadataRemote.Metadata.Editor.deleteField('${field}')" 
                                     title="Delete ${field} metadata">
@@ -966,6 +1078,7 @@
                     <div class="form-group-wrapper">
                         <div class="label-with-delete">
                             <label for="dynamic-${safeId}">${escapeHtml(fieldInfo.display_name)}</label>
+                            ${this.valueCountHtml(fieldId, fieldInfo.values)}
                             <button type="button" class="delete-field-btn" 
                                     data-field-id="${escapeHtml(fieldId)}"
                                     onclick="window.MetadataRemote.Metadata.Editor.deleteField(this.getAttribute('data-field-id'))" 

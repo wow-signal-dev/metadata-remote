@@ -36,6 +36,7 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 - **Full field access** - View and edit ALL text metadata fields, organized into Standard and Extended categories
 - **Field management** - Create new custom fields or delete existing ones, with full undo/redo support
 - **Bulk operations** - Apply any changes to individual files or entire folders with one click
+- **Several values per tag** - Two artists or three genres are stored as separate values, in the way each format defines; type them separated by `;`
 - **Long-form editor** - Automatically-appearing dedicated editor for lyrics and metadata content over 100 characters
 
 ### Intelligent Metadata Suggestions
@@ -137,6 +138,16 @@ Good to know:
 - The "Add new metadata field" form does not offer suggestions, and neither do custom (extended) fields.
 - A standard field is shown only if the file has that tag. If the one you want is missing, add it with "Add new metadata field" using any value, then delete the text in the new field to see the suggestions.
 - When nothing can be worked out, the dropdown says "No suggestions available".
+
+### Tags With Several Values
+A tag can hold several values: two artists, three genres. They are shown in one field, joined with `; `, and a small note beside the field's name says how many there are ("2 values"; hover over it to see them one by one).
+
+- **Entering them**: Type the values separated by `;`, for example `Miles Davis; John Coltrane`. Each is stored as a separate value in the way the file's format defines, in all eight formats.
+- **Which fields are split**: Fields that hold names or short labels: artist, album artist, composer, genre, performer, conductor, lyricist, writer, arranger, producer, remixer, engineer, mixer, label, publisher, mood, style, language, ISRC and catalog number, including custom fields with these names.
+- **Which are not**: Title, album, year, track and disc numbers are always one value. So is free text such as a comment or lyrics, where a `;` is punctuation.
+- **Other fields that already hold several values** (written by another program): the values stay separate when you edit them, and you can change, join or remove them, but a `;` you type does not add a value.
+- **A name that contains `;`**: A single value such as `Rock; Pop` written by another program is left alone until you edit that field; after an edit it is stored as two values.
+- **Other programs**: Players and taggers that read only the first value of a tag (ffmpeg does, for MP3, M4A, WMA, WAV and WavPack) show the first value only.
 
 ### Editing History
 - **Bottom panel**: Click to expand the editing history view

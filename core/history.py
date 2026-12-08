@@ -30,6 +30,21 @@ from enum import Enum
 from typing import Dict, List, Tuple, Optional, Any
 
 from config import MAX_HISTORY_ITEMS, logger
+from core.metadata.multivalue import join_values
+
+
+def display_value(value) -> str:
+    """
+    A stored old or new value as the one text shown for it. Values are kept as lists
+    (several values per field); a list is shown joined, the one-space placeholder
+    and a missing value as empty text.
+    """
+    if value is None:
+        return ''
+    if isinstance(value, (list, tuple)):
+        value = join_values(value)
+    value = str(value)
+    return '' if value == ' ' else value
 
 # ======================
 # EDITING HISTORY SYSTEM
@@ -85,8 +100,8 @@ class HistoryAction:
             for filepath in self.files[:10]:  # Limit to first 10 files for UI
                 change = {
                     'file': os.path.basename(filepath),
-                    'old_value': self.old_values.get(filepath, ''),
-                    'new_value': self.new_values.get(filepath, '')
+                    'old_value': display_value(self.old_values.get(filepath, '')),
+                    'new_value': display_value(self.new_values.get(filepath, ''))
                 }
                 details['changes'].append(change)
             if len(self.files) > 10:
@@ -251,13 +266,17 @@ class EditingHistory:
 # HELPER FUNCTIONS FOR HISTORY TRACKING
 # =====================================
 
-def create_metadata_action(filepath: str, field: str, old_value: str, new_value: str, action_type: str = 'metadata_change') -> HistoryAction:
-    """Create a history action for a single metadata change"""
+def create_metadata_action(filepath: str, field: str, old_value, new_value, action_type: str = 'metadata_change') -> HistoryAction:
+    """
+    Create a history action for a single metadata change.
+    old_value and new_value are stored as given (lists of values, or one text) and
+    written back as they are by undo and redo.
+    """
     filename = os.path.basename(filepath)
     
-    # Normalize single spaces for display
-    display_old = '' if old_value == ' ' else old_value
-    display_new = '' if new_value == ' ' else new_value
+    # Lists joined, single spaces normalized, for display
+    display_old = display_value(old_value)
+    display_new = display_value(new_value)
     
     # Determine action type and description
     if action_type == 'clear_field':
@@ -289,12 +308,12 @@ def create_metadata_action(filepath: str, field: str, old_value: str, new_value:
         description=description
     )
 
-def create_delete_field_action(filepath: str, field: str, old_value: str) -> HistoryAction:
+def create_delete_field_action(filepath: str, field: str, old_value) -> HistoryAction:
     """Create a history action for deleting a metadata field"""
     filename = os.path.basename(filepath)
     description = f"Deleted {field} from \"{filename}\""
-    if old_value:
-        description += f" (was \"{old_value}\")"
+    if display_value(old_value):
+        description += f" (was \"{display_value(old_value)}\")"
     
     return HistoryAction(
         id=str(uuid.uuid4()),
@@ -307,10 +326,10 @@ def create_delete_field_action(filepath: str, field: str, old_value: str) -> His
         description=description
     )
 
-def create_batch_metadata_action(folder_path: str, field: str, value: str, file_changes: List[Tuple[str, str, str]]) -> HistoryAction:
+def create_batch_metadata_action(folder_path: str, field: str, value, file_changes: List[Tuple[str, Any, Any]]) -> HistoryAction:
     """Create a history action for batch metadata changes"""
     folder_name = os.path.basename(folder_path) or "root"
-    description = f"Changed {field} to \"{value}\" for {len(file_changes)} files in \"{folder_name}\""
+    description = f"Changed {field} to \"{display_value(value)}\" for {len(file_changes)} files in \"{folder_name}\""
     
     old_values = {}
     new_values = {}
@@ -384,16 +403,16 @@ def create_batch_album_art_action(folder_path: str, art_data: str, file_changes:
         description=description
     )
 
-def create_field_creation_action(filepath: str, field_name: str, field_value: str) -> HistoryAction:
+def create_field_creation_action(filepath: str, field_name: str, field_value) -> HistoryAction:
     """Create a history action for new field creation"""
     filename = os.path.basename(filepath)
     
     # Normalize for display
-    display_value = '' if field_value == ' ' else field_value
+    shown_value = display_value(field_value)
     
     description = f"Created field '{field_name}' in \"{filename}\""
-    if display_value:
-        description += f" with value \"{display_value}\""
+    if shown_value:
+        description += f" with value \"{shown_value}\""
     
     return HistoryAction(
         id=str(uuid.uuid4()),
@@ -406,7 +425,7 @@ def create_field_creation_action(filepath: str, field_name: str, field_value: st
         description=description
     )
 
-def create_batch_field_creation_action(filepaths: List[str], field_name: str, field_values: Dict[str, str]) -> HistoryAction:
+def create_batch_field_creation_action(filepaths: List[str], field_name: str, field_values: Dict[str, Any]) -> HistoryAction:
     """Create a history action for batch field creation"""
     description = f"Created field '{field_name}' in {len(filepaths)} files"
     
@@ -422,7 +441,7 @@ def create_batch_field_creation_action(filepaths: List[str], field_name: str, fi
     )
 
 def create_batch_delete_field_action(folder_path: str, field_id: str, 
-                                   file_changes: List[Tuple[str, str]]) -> HistoryAction:
+                                   file_changes: List[Tuple[str, Any]]) -> HistoryAction:
     """Create history action for batch field deletion"""
     folder_name = os.path.basename(folder_path) or "root"
     description = f"Deleted field '{field_id}' from {len(file_changes)} files in \"{folder_name}\""

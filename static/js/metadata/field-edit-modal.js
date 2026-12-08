@@ -493,6 +493,9 @@
                         dynamicFields.set(field, fieldInfo);
                     }
                     
+                    // The field as the file now holds it
+                    window.MetadataRemote.Metadata.Editor.showStoredFields(result.fields);
+                    
                     // Show success
                     ButtonStatus.showButtonStatus(button, 'Saved!', 'success', 2000);
                     
@@ -551,6 +554,9 @@
                         fieldInfo.value = value;
                         dynamicFields.set(field, fieldInfo);
                     }
+                    
+                    // The field as this file now holds it
+                    window.MetadataRemote.Metadata.Editor.refreshStoredField(field);
                     
                     // Show success
                     ButtonStatus.showButtonStatus(button, outcome.message, outcome.type, 3000);

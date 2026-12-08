@@ -65,6 +65,7 @@ from core.file_utils import (
 from core.metadata.reader import read_metadata, get_format_limitations
 from core.metadata.writer import apply_metadata_to_file
 from core.metadata.mutagen_handler import mutagen_handler
+from core.metadata.multivalue import is_multi_value_field, join_values, split_values, split_at_boundaries
 from core.album_art.extractor import extract_album_art
 from core.album_art.processor import detect_corrupted_album_art, fix_corrupted_album_art
 from core.album_art.manager import (
@@ -645,6 +646,75 @@ def get_metadata(filename):
         logger.error(f"Error reading metadata for {filename}: {e}")
         return jsonify({'error': describe_error(e)}), 500
 
+# A field's value is a list of strings on the server (a tag can hold several values).
+# The page shows and sends one text per field, the values joined with "; ".
+
+def stored_values(values):
+    """A field's stored values as a list; the one-space placeholder of an empty field is no value."""
+    values = list(values or [])
+    return [] if values in ([' '], ['']) else values
+
+def typed_values(field, text, old_values=None):
+    """
+    The list of values to store for text typed into a field. The text is split on ";"
+    for the name-like fields. A field of another name that already holds several values
+    is divided only where those values were divided (a ";" typed into it is punctuation).
+    For every other field the text is one value.
+    """
+    if text == ' ':
+        text = ''
+    if is_multi_value_field(field):
+        return split_values(text)
+    if is_multi_value_field(field, old_values):
+        return split_at_boundaries(text, old_values)
+    return [text] if text else []
+
+def fields_as_stored(filepath, fields):
+    """
+    What the file now holds for the given fields, in the form the page is given when it
+    opens the file: {field: {'value': joined text, 'values': list}}. Sent back after a
+    save, because what is stored can differ from what was typed ('a;b ;' is 'a; b').
+    """
+    if not fields:
+        return {}
+    standard = read_metadata(filepath)
+    standard_lists = standard.get('values') or {}
+    discovered = mutagen_handler.discover_all_metadata(filepath)
+    stored = {}
+    for field in fields:
+        if field in standard_lists:
+            values = stored_values(standard_lists[field])
+            text = standard.get(field, '')
+        else:
+            info = discovered.get(field) or {}
+            values = stored_values(info.get('values'))
+            text = info.get('value', '')
+        stored[field] = {'value': '' if text == ' ' else text, 'values': values}
+    return stored
+
+def first_values(metadata):
+    """Standard fields for the suggestion engine: of a field with several values, the first."""
+    lists = metadata.pop('values', None) or {}
+    for field, values in lists.items():
+        if len(values) > 1:
+            metadata[field] = values[0]
+    return metadata
+
+class InvalidValue(Exception):
+    """A request carries a value that is neither text nor a list of texts."""
+
+def requested_value(field, value):
+    """A value from a request body as text, or as a list of texts; anything else is refused."""
+    if value is None:
+        return ''
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return value
+    raise InvalidValue(f"The value of {field} must be text")
+
 @app.route('/metadata/<path:filename>', methods=['POST'])
 def set_metadata(filename):
     """Set metadata for a file"""
@@ -655,9 +725,13 @@ def set_metadata(filename):
             return jsonify({'error': 'File not found'}), 404
         
         data = request.json
+        if not isinstance(data, dict):
+            return jsonify({'error': 'Invalid request'}), 400
         
         # Get current metadata before changes using the correct method for OGG/OPUS
         current_metadata = read_metadata(filepath)
+        # The stored values of the standard fields, as lists
+        standard_values = current_metadata.pop('values', None) or {}
         
         # Separate metadata from special operations
         metadata_tags = {k: v for k, v in data.items() if k not in ['art', 'removeArt']}
@@ -669,32 +743,39 @@ def set_metadata(filename):
         shown_fields = mutagen_handler.discover_all_metadata(filepath)
         
         # Collect individual metadata field changes (recorded once the write has succeeded).
-        # Only fields whose value differs from the one shown are written: a field may hold
-        # more than is shown (several genres or artists, a track total), and rewriting it
-        # with the shown value would delete the rest.
+        # Only fields whose text differs from the one shown are written: the page sends every
+        # field, and a field may hold more than is shown (a track total), or the same values
+        # in a form that typed text cannot give back (one value with a semicolon in it).
         pending_actions = []
         changed_tags = {}
         for field, new_value in metadata_tags.items():
-            if field in current_metadata:
-                old_value = current_metadata.get(field, '')
+            new_value = requested_value(field, new_value)
+            if field in standard_values:
+                old_values = standard_values[field]
+                old_text = current_metadata.get(field, '')
             else:
-                old_value = (shown_fields.get(field) or {}).get('value', '')
-            # Normalize for comparison (space = empty)
-            normalized_old = '' if old_value == ' ' else old_value
-            normalized_new = '' if new_value == ' ' else new_value
+                shown = shown_fields.get(field) or {}
+                old_values = stored_values(shown.get('values'))
+                old_text = shown.get('value', '')
             
-            # A multi-value APEv2 (WavPack) field is one string with NUL separators. A browser
-            # cannot hold NUL in a form field and sends U+FFFD in its place, so such a value
-            # comes back altered although the user did not touch it.
-            if isinstance(normalized_old, str) and '\x00' in normalized_old and isinstance(normalized_new, str):
-                if normalized_old.replace('\x00', '\ufffd') == normalized_new.replace('\x00', '\ufffd'):
-                    normalized_new = normalized_old
+            if isinstance(new_value, list):
+                # Values given as a list are taken as they are
+                new_values = stored_values(new_value)
+            else:
+                # Normalize for comparison (space = empty)
+                normalized_old = '' if old_text == ' ' else old_text
+                normalized_new = '' if new_value == ' ' else new_value
+                if normalized_old == normalized_new:
+                    continue
+                new_values = typed_values(field, normalized_new, old_values)
             
-            if normalized_old != normalized_new:
-                changed_tags[field] = new_value
-                # Determine action type
-                action_type = 'clear_field' if not normalized_new and normalized_old else 'metadata_change'
-                pending_actions.append(create_metadata_action(filepath, field, old_value, new_value, action_type))
+            if new_values == old_values:
+                continue
+            
+            changed_tags[field] = new_values
+            # Determine action type
+            action_type = 'clear_field' if not new_values and old_values else 'metadata_change'
+            pending_actions.append(create_metadata_action(filepath, field, old_values, new_values, action_type))
         
         # Apply the changes
         if has_art_change:
@@ -708,8 +789,17 @@ def set_metadata(filename):
         for action in pending_actions:
             history.add_action(action)
         
-        return jsonify({'status': 'success'})
+        # What the changed fields now hold, for the page to show
+        try:
+            fields = fields_as_stored(filepath, changed_tags)
+        except Exception as e:
+            logger.warning(f"Could not read back {filepath} after saving: {e}")
+            fields = {}
         
+        return jsonify({'status': 'success', 'fields': fields})
+        
+    except InvalidValue as e:
+        return jsonify({'error': str(e)}), 400
     except ValueError:
         return jsonify({'error': 'Invalid path'}), 403
     except Exception as e:
@@ -745,12 +835,12 @@ def delete_metadata_field(filename, field_id):
             return jsonify({'error': 'Field not found'}), 404
         
         
-        # Store previous value for history
+        # Store the previous values (a list) for history
         if field_id in all_fields:
-            previous_value = all_fields[field_id].get('value', '')
+            previous_value = stored_values(all_fields[field_id].get('values'))
         else:
-            # For standard fields, get the value from current_metadata
-            previous_value = current_metadata.get(field_id, '')
+            # For standard fields, get the values from current_metadata
+            previous_value = (current_metadata.get('values') or {}).get(field_id.lower(), [])
         
         # Delete the field (raises if the file cannot be written)
         deleted = mutagen_handler.delete_field(file_path, field_id)
@@ -788,9 +878,13 @@ def create_custom_field():
     filepath = data.get('filepath')
     field_name = data.get('field_name')
     field_value = data.get('field_value', '')
-    
+    if field_value is None:
+        field_value = ''
     
     # Validate inputs
+    if not isinstance(field_value, str) or not isinstance(field_name, (str, type(None))) or not isinstance(filepath, (str, type(None))):
+        return jsonify({'status': 'error', 'message': 'Field name and value must be text'}), 400
+    
     if not field_name or not filepath:
         logger.error(f"[create_custom_field] Missing required fields - field_name: {field_name}, filepath: {filepath}")
         return jsonify({'status': 'error', 'message': 'Missing required fields'}), 400
@@ -813,6 +907,8 @@ def create_custom_field():
         
         # Check if field already exists
         existing_metadata = mutagen_handler.read_existing_metadata(full_path)
+        # The stored values of the standard fields, as lists (not a field: taken out of the look-ups by name)
+        existing_values = existing_metadata.pop('values', None) or {}
         all_discovered = mutagen_handler.discover_all_metadata(full_path)
         
         field_exists = (field_name in existing_metadata or 
@@ -820,65 +916,52 @@ def create_custom_field():
                       field_name in all_discovered or
                       field_name.upper() in all_discovered)
         
+        # The values the field holds now (empty list if it does not exist)
+        old_values = []
+        for name in (field_name, field_name.upper()):
+            if name in existing_values:
+                old_values = existing_values[name]
+                break
+            if name in all_discovered:
+                old_values = stored_values(all_discovered[name].get('values'))
+                break
         
-        # Handle empty values appropriately
-        value_to_write = field_value
-        if not value_to_write:
-            from core.file_utils import get_file_format
-            _, _, base_format = get_file_format(full_path)
-            if base_format not in ['flac', 'ogg', 'opus']:
-                value_to_write = ' '
+        # Typed text to values: "a; b" is two values for a name-like field
+        new_values = typed_values(field_name, field_value, old_values)
         
-        # Write the field
-        success = mutagen_handler.write_custom_field(full_path, field_name, value_to_write)
+        # An empty field is kept with the one-space placeholder, in every format
+        value_to_write = new_values or [' ']
         
-        if success:
-            if field_exists:
-                # Track as update
-                old_value = (existing_metadata.get(field_name) or 
-                           existing_metadata.get(field_name.upper()) or
-                           all_discovered.get(field_name, {}).get('value') or
-                           all_discovered.get(field_name.upper(), {}).get('value') or '')
-                
-                # Determine the correct field identifier for history
-                history_field_name = field_name
-                from core.file_utils import get_file_format
-                _, _, base_format = get_file_format(full_path)
-                if base_format in ['mp3', 'wav']:
-                    frame_id = mutagen_handler.normalize_field_name(field_name)
-                    if frame_id:
-                        history_field_name = frame_id
-                
-                action = create_metadata_action(full_path, history_field_name, old_value, value_to_write, 'metadata_change')
-                history.add_action(action)
-                
-                return jsonify({
-                    'status': 'success',
-                    'message': f"Field '{field_name}' updated successfully"
-                })
-            else:
-                # Track as creation
-                # Determine the correct field identifier for history
-                history_field_name = field_name
-                from core.file_utils import get_file_format
-                _, _, base_format = get_file_format(full_path)
-                if base_format in ['mp3', 'wav']:
-                    frame_id = mutagen_handler.normalize_field_name(field_name)
-                    if frame_id:
-                        history_field_name = frame_id
-                
-                action = create_field_creation_action(full_path, history_field_name, value_to_write)
-                history.add_action(action)
-                
-                return jsonify({
-                    'status': 'success',
-                    'message': f"Field '{field_name}' created successfully"
-                })
-        else:
+        # Write the field (raises with the reason if the file cannot be written)
+        mutagen_handler.write_custom_field(full_path, field_name, value_to_write)
+        
+        # Determine the correct field identifier for history
+        history_field_name = field_name
+        from core.file_utils import get_file_format
+        _, _, base_format = get_file_format(full_path)
+        if base_format in ['mp3', 'wav']:
+            frame_id = mutagen_handler.normalize_field_name(field_name)
+            if frame_id:
+                history_field_name = frame_id
+        
+        if field_exists:
+            # Track as update
+            action = create_metadata_action(full_path, history_field_name, old_values, value_to_write, 'metadata_change')
+            history.add_action(action)
+            
             return jsonify({
-                'status': 'error',
-                'message': 'Failed to create field'
-            }), 500
+                'status': 'success',
+                'message': f"Field '{field_name}' updated successfully"
+            })
+        else:
+            # Track as creation
+            action = create_field_creation_action(full_path, history_field_name, value_to_write)
+            history.add_action(action)
+            
+            return jsonify({
+                'status': 'success',
+                'message': f"Field '{field_name}' created successfully"
+            })
             
     except ValueError:
         return jsonify({'error': 'Invalid path'}), 403
@@ -956,16 +1039,24 @@ def apply_field_to_folder():
     data = request.json
     folder_path = data.get('folderPath', '')
     field = data.get('field')
-    value = data.get('value', '').strip()
+    value = data.get('value', '')
+    if value is None:
+        value = ''
     
-    if not field:
+    if not field or not isinstance(field, str):
         return jsonify({'error': 'No field specified'}), 400
+    if not isinstance(value, str):
+        return jsonify({'error': f'The value of {field} must be text'}), 400
+    value = value.strip()
     
     try:
         # Collect current values and categorize files
         file_changes = []
         files_to_create = []
         create_values = {}
+        # The values to store, per file: an unlisted field is split on ";" only in the
+        # files where it already holds several values
+        values_for_file = {}
         abs_folder_path = validate_path(os.path.join(MUSIC_DIR, folder_path) if folder_path else MUSIC_DIR)
         
         # A missing folder is reported by process_folder_files below
@@ -977,7 +1068,10 @@ def apply_field_to_folder():
                 try:
                     # Check if field exists using both methods
                     existing_metadata = mutagen_handler.read_existing_metadata(file_path)
+                    # The stored values of the standard fields, as lists (not a field: taken out of the look-ups by name)
+                    existing_values = existing_metadata.pop('values', None) or {}
                     all_discovered = mutagen_handler.discover_all_metadata(file_path)
+                    matched_field = None
                     
                     # Check all case variations
                     field_lower = field.lower()
@@ -1007,24 +1101,36 @@ def apply_field_to_folder():
                             # Case-insensitive comparison
                             if actual_field_name.lower() == field.lower():
                                 field_exists = True
+                                matched_field = discovered_field
                                 break
                     
+                    # The values the field holds now (empty list if it does not exist)
+                    old_values = []
+                    for name in (field, field_lower, field_upper, matched_field):
+                        if name in existing_values:
+                            old_values = existing_values[name]
+                            break
+                        if name in all_discovered:
+                            old_values = stored_values(all_discovered[name].get('values'))
+                            break
+                    
+                    new_values = typed_values(field, value, old_values)
+                    values_for_file[file_path] = new_values
+                    
                     if field_exists:
-                        # Get existing value for update tracking
-                        old_value = (existing_metadata.get(field) or 
-                                   existing_metadata.get(field.upper()) or
-                                   all_discovered.get(field, {}).get('value') or
-                                   all_discovered.get(field.upper(), {}).get('value') or '')
-                        file_changes.append((file_path, old_value, value))
+                        # Track as update
+                        file_changes.append((file_path, old_values, new_values))
                     else:
                         # Track for creation
                         files_to_create.append(file_path)
-                        create_values[file_path] = value
+                        create_values[file_path] = new_values
                 except Exception as e:
                     logger.warning(f"Error pre-scanning {filename}: {str(e)}")
         
         def apply_field(file_path):
-            apply_metadata_to_file(file_path, {field: value})
+            # A file the pre-scan could not read gets the values the field's name alone gives
+            new_values = values_for_file[file_path] if file_path in values_for_file else typed_values(field, value)
+            apply_metadata_to_file(file_path, {field: new_values})
         
         payload, status_code, succeeded = process_folder_files(folder_path, apply_field, f"updated with {field}")
         
@@ -1075,8 +1181,11 @@ def delete_field_from_folder():
             if os.path.isfile(file_path) and filename.lower().endswith(AUDIO_EXTENSIONS):
                 try:
                     all_fields = mutagen_handler.get_all_fields(file_path)
-                    metadata = mutagen_handler.read_metadata(file_path)
-                    old_values[file_path] = all_fields.get(field_id, {}).get('value', '') or metadata.get(field_id, '')
+                    if field_id in all_fields:
+                        old_values[file_path] = stored_values(all_fields[field_id].get('values'))
+                    else:
+                        standard_values = mutagen_handler.read_metadata(file_path).get('values') or {}
+                        old_values[file_path] = standard_values.get(field_id, [])
                 except Exception as e:
                     logger.warning(f"Error pre-scanning {filename}: {str(e)}")
         
@@ -1088,7 +1197,7 @@ def delete_field_from_folder():
         payload, status_code, succeeded = process_folder_files(folder_path, delete_field_from_file, f"deleted field {field_id}")
         
         # Record history for the files the field was actually deleted from
-        file_changes = [(file_path, old_values.get(file_path, '')) for file_path in succeeded]
+        file_changes = [(file_path, old_values.get(file_path, [])) for file_path in succeeded]
         if file_changes:
             action = create_batch_delete_field_action(folder_path, field_id, file_changes)
             history.add_action(action)
@@ -1206,11 +1315,10 @@ def undo_action(action_id):
             # Undo batch field deletion by restoring fields
             for filepath in action.files:
                 try:
+                    # A field that was empty comes back empty, like the undo of a single deletion
                     old_value = action.old_values.get(filepath, '')
-                    if old_value:
-                        success = mutagen_handler.write_metadata(filepath, {action.field: old_value})
-                        if success:
-                            files_updated += 1
+                    apply_metadata_to_file(filepath, {action.field: old_value})
+                    files_updated += 1
                 except Exception as e:
                     errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
@@ -1224,7 +1332,7 @@ def undo_action(action_id):
                 if success:
                     files_updated += 1
                 else:
-                    errors.append(f"{os.path.basename(filepath)}: Failed to delete field")
+                    errors.append(f"{os.path.basename(filepath)}: Field not found")
             except Exception as e:
                 errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
@@ -1236,7 +1344,7 @@ def undo_action(action_id):
                     if success:
                         files_updated += 1
                     else:
-                        errors.append(f"{os.path.basename(filepath)}: Failed to delete field")
+                        errors.append(f"{os.path.basename(filepath)}: Field not found")
                 except Exception as e:
                     errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
 
@@ -1344,8 +1452,10 @@ def redo_action(action_id):
             field = action.field
             
             try:
-                mutagen_handler.delete_field(filepath, field)
-                files_updated += 1
+                if mutagen_handler.delete_field(filepath, field):
+                    files_updated += 1
+                else:
+                    errors.append(f"{os.path.basename(filepath)}: Field not found")
             except Exception as e:
                 errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
@@ -1356,6 +1466,8 @@ def redo_action(action_id):
                     success = mutagen_handler.delete_field(filepath, action.field)
                     if success:
                         files_updated += 1
+                    else:
+                        errors.append(f"{os.path.basename(filepath)}: Field not found")
                 except Exception as e:
                     errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
@@ -1375,11 +1487,8 @@ def redo_action(action_id):
                     field = mutagen_handler.frame_to_field[field]
             
             try:
-                success = mutagen_handler.write_custom_field(filepath, field, value)
-                if success:
-                    files_updated += 1
-                else:
-                    errors.append(f"{os.path.basename(filepath)}: Failed to recreate field")
+                mutagen_handler.write_custom_field(filepath, field, value)
+                files_updated += 1
             except Exception as e:
                 errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
         
@@ -1387,22 +1496,10 @@ def redo_action(action_id):
             # Redo batch field creation
             for filepath in action.files:
                 try:
+                    # Written the way the folder apply wrote it
                     value = action.new_values.get(filepath, '')
-                    field = action.field
-                    
-                    # Apply same reverse mapping for MP3/WAV files
-                    from core.file_utils import get_file_format
-                    _, _, base_format = get_file_format(filepath)
-                    
-                    if base_format in ['mp3', 'wav']:
-                        if field in mutagen_handler.frame_to_field:
-                            field = mutagen_handler.frame_to_field[field]
-                    
-                    success = mutagen_handler.write_custom_field(filepath, field, value)
-                    if success:
-                        files_updated += 1
-                    else:
-                        errors.append(f"{os.path.basename(filepath)}: Failed to recreate field")
+                    apply_metadata_to_file(filepath, {action.field: value})
+                    files_updated += 1
                 except Exception as e:
                     errors.append(f"{os.path.basename(filepath)}: {describe_error(e)}")
 
@@ -1464,8 +1561,9 @@ def infer_metadata_field(filename, field):
         if field not in valid_fields:
             return jsonify({'error': 'Invalid field'}), 400
         
-        # Get existing metadata
-        existing_metadata = read_metadata(filepath)
+        # Get existing metadata. The suggestion engine works with one text per field
+        # (artist and album for its look-ups): of several values it gets the first.
+        existing_metadata = first_values(read_metadata(filepath))
         
         # Get folder context (sibling files)
         folder_path = os.path.dirname(filepath)
