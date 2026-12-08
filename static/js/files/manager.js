@@ -886,6 +886,8 @@
                 const applyFolderBtn = document.querySelector('.apply-folder-btn');
                 const uploadBtn = document.querySelector('.upload-btn');
                 const urlArtBtn = document.querySelector('.url-art-btn');
+                // One file is never refused for its size (a selection can be: AlbumArt.showSelectionArt)
+                [uploadBtn, urlArtBtn].forEach(button => { if (button) delete button.dataset.artRefused; });
                 
                 // An image address being entered belonged to the file shown before
                 if (window.MetadataRemote.Metadata.AlbumArt && window.MetadataRemote.Metadata.AlbumArt.hideArtUrlInput) {

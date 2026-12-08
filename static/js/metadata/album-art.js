@@ -154,6 +154,22 @@
          * one, "No album art" if none has any.
          * @param {Object|null} summary - Summary of the selection; null clears the display
          */
+        /**
+         * Why the album art of the selection shown cannot be changed in one go, or null.
+         * Writing album art rewrites nearly every file whole, so the server takes only so
+         * many bytes of files in one such request (State.maxArtBytes).
+         * @param {Object|null} [summary] - Summary of a selection; the one shown if left out
+         * @returns {string|null}
+         */
+        artRefusal(summary = State.multiSummary) {
+            const size = (summary && summary.art && summary.art.bytes) || 0;
+            if (size <= State.maxArtBytes) return null;
+            const text = bytes => bytes >= 1073741824
+                ? `${parseFloat((bytes / 1073741824).toFixed(1))} GB`
+                : `${Math.round(bytes / 1048576)} MB`;
+            return `Album art can be changed for at most ${text(State.maxArtBytes)} of files at once; these files are ${text(size)}. Select fewer files to change their album art.`;
+        },
+        
         showSelectionArt(summary) {
             const artDisplay = document.getElementById('art-display');
             const deleteBtn = document.querySelector('.delete-art-btn');
@@ -164,20 +180,25 @@
             const art = (summary && summary.art) || { state: 'none', count: 0, supported: 0 };
             const total = summary ? summary.filesRead : 0;
             const noneCanHoldArt = !!summary && art.supported === 0;
+            // Too many bytes for one album art request: the art is shown, the buttons that change it are not offered
+            const refusal = noneCanHoldArt ? null : this.artRefusal(summary);
             
             State.pendingAlbumArt = null;
             State.currentAlbumArt = null;
             saveImageBtn.style.display = 'none';
             applyFolderBtn.style.display = 'none';
-            deleteBtn.style.display = art.count > 0 ? 'block' : 'none';
+            deleteBtn.style.display = art.count > 0 && !refusal ? 'block' : 'none';
             
             ['.upload-btn', '.url-art-btn'].forEach(selector => {
                 const button = document.querySelector(selector);
                 if (!button) return;
-                button.disabled = noneCanHoldArt;
-                button.style.opacity = noneCanHoldArt ? '0.5' : '1';
+                button.disabled = noneCanHoldArt || !!refusal;
+                button.style.opacity = button.disabled ? '0.5' : '1';
                 // The wording keeps the button disabled when the form is switched back on (UI.Utilities.setFormEnabled)
-                button.title = noneCanHoldArt ? 'The format of these files does not support embedded album art' : '';
+                button.title = noneCanHoldArt ? 'The format of these files does not support embedded album art' : (refusal || '');
+                // ... and so does this mark
+                if (refusal) button.dataset.artRefused = 'true';
+                else delete button.dataset.artRefused;
             });
             
             const placeholder = (text, faded) => {
@@ -234,7 +255,7 @@
          */
         async writeArtToSelection(button, art, busyText) {
             const targets = this.targetFiles();
-            if (!targets.length) return;
+            if (!targets.length || this.artRefusal()) return;
             const Editor = window.MetadataRemote.Metadata.Editor;
             
             button.disabled = true;

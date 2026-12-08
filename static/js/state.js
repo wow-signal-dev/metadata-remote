@@ -49,6 +49,7 @@ window.MetadataRemote.State = {
     loadFilesRequestId: 0,   // Counts file list requests, so that a late answer is dropped
     selectionShown: false,   // The metadata pane shows (or is loading) the selection of several files, not one file
     maxSelectedFiles: parseInt(document.body.dataset.maxSelectedFiles, 10) || 1000, // The most files the server takes in one selection (MAX_SELECTED_FILES in config.py)
+    maxArtBytes: parseInt(document.body.dataset.maxArtBytes, 10) || 2147483648, // The most bytes of files the server takes in one album art request (MAX_ART_BYTES in config.py)
     multiSummary: null,      // While the metadata pane shows several files: the server's summary of them, with 'paths' (the files it describes). null while the pane shows one file
     
     // Theme state

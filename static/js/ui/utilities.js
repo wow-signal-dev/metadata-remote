@@ -103,6 +103,10 @@
                     if (enabled && button.title && button.title.includes('does not support embedded album art')) {
                         return; // Skip re-enabling this button
                     }
+                    // Nor the album art buttons of a selection that is too large for album art
+                    if (enabled && button.dataset.artRefused) {
+                        return;
+                    }
                     button.disabled = !enabled;
                 }
             });

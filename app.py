@@ -44,7 +44,7 @@ import sys
 from config import (
     VERSION, MUSIC_DIR, OWNER_UID, OWNER_GID, PORT, HOST,
     AUDIO_EXTENSIONS, MIME_TYPES, FORMAT_METADATA_CONFIG,
-    SHOW_HIDDEN_FILES, MAX_SELECTED_FILES, MAX_RECURSIVE_FILES,
+    SHOW_HIDDEN_FILES, MAX_SELECTED_FILES, MAX_RECURSIVE_FILES, MAX_ART_BYTES,
     MAX_HISTORY_ITEMS, INFERENCE_CACHE_DURATION, 
     MUSICBRAINZ_RATE_LIMIT, MUSICBRAINZ_USER_AGENT,
     FIELD_THRESHOLDS, logger
@@ -153,7 +153,8 @@ def sanitize_log_data(data):
 
 @app.route('/')
 def index():
-    return render_template('index.html', version=VERSION, max_selected_files=MAX_SELECTED_FILES)
+    return render_template('index.html', version=VERSION, max_selected_files=MAX_SELECTED_FILES,
+                           max_art_bytes=MAX_ART_BYTES)
 
 @app.route('/health')
 def health_check():
@@ -1180,13 +1181,42 @@ def delete_field_from_files(files, field_id, folder_path=None, errors=None):
     
     return payload, status_code
 
+def size_text(size):
+    """A number of bytes for a message: '850 MB', '6.4 GB'."""
+    for unit, factor in (('GB', 1024 ** 3), ('MB', 1024 ** 2), ('KB', 1024)):
+        if size >= factor:
+            return f"{round(size / factor, 1):g} {unit}"
+    return f"{size} B"
+
+def art_bytes(files):
+    """Total size of the files of a list whose format can hold album art: what an album art write has to read and write."""
+    total = 0
+    for file_path in files:
+        _, _, base_format = get_file_format(file_path)
+        if base_format in FORMAT_METADATA_CONFIG.get('no_embedded_art', []):
+            continue
+        try:
+            total += os.path.getsize(file_path)
+        except OSError:
+            pass
+    return total
+
 def apply_art_to_files(files, art_data, folder_path=None, errors=None):
     """
     Write album art to every file of a list, or remove it (art_data None), with history.
     A file whose format cannot hold album art (WAV, WavPack) is skipped, and so is a
     file without album art when it is to be removed. Other arguments and the return
-    value as for apply_field_to_files().
+    value as for apply_field_to_files(). Raises RequestRefused when the files that
+    can hold album art are more than MAX_ART_BYTES in all.
     """
+    # Album art rewrites nearly the whole of every file: refused as a whole, before
+    # anything is read or written, when the files are more than one request can do
+    total = art_bytes(files)
+    if total > MAX_ART_BYTES:
+        raise RequestRefused(
+            f'Album art can be changed for at most {size_text(MAX_ART_BYTES)} of files at once; '
+            f'these files are {size_text(total)}. Choose fewer files.')
+    
     # Collect the current album art of each file for history
     file_changes = prepare_batch_album_art_change(folder_path, art_data, files)
     current_art = dict(file_changes)
@@ -1364,6 +1394,7 @@ def metadata_summary():
         art_supported = 0
         art_hashes = set()
         art_image = None
+        art_size = 0
         
         for file_path in files:
             try:
@@ -1414,6 +1445,7 @@ def metadata_summary():
             
             if base_format not in FORMAT_METADATA_CONFIG.get('no_embedded_art', []):
                 art_supported += 1
+                art_size += art_bytes([file_path])
             if info.get('art'):
                 art_count += 1
                 art_hashes.add(hashlib.sha1(info['art'].encode()).hexdigest())
@@ -1465,7 +1497,8 @@ def metadata_summary():
                 'state': art_state,
                 'image': art_image if art_state == 'same' else None,
                 'count': art_count,
-                'supported': art_supported
+                'supported': art_supported,
+                'bytes': art_size
             }
         }
         if errors:

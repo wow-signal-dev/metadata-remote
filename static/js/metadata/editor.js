@@ -457,6 +457,9 @@
                 if (errors.length) {
                     addLine(`${errors.length} of them could not be read: ${errors[0]}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ''}`, true, errors.join('\n'));
                 }
+                const AlbumArt = window.MetadataRemote.Metadata.AlbumArt;
+                const artRefusal = AlbumArt && AlbumArt.artRefusal ? AlbumArt.artRefusal(summary) : null;
+                if (artRefusal) addLine(artRefusal, true);
             }
             if (this.selectionOutcome) {
                 addLine(this.selectionOutcome.text, true, this.selectionOutcome.details);

@@ -75,6 +75,12 @@ FORMAT_METADATA_CONFIG = {
 # library on a hard disk (2,000 files: 65 s), so 1,000 leaves room for slower disks.
 MAX_SELECTED_FILES = 1000
 MAX_RECURSIVE_FILES = 10000   # files listed for a folder together with its subfolders
+# MAX_ART_BYTES: total size of the files in one album art request (a selection or a
+# folder). Writing or removing album art reads and writes nearly the whole of every
+# file. On a pair of hard disks that took about 26 s per GB of files (1,000 files of
+# 6.4 MB were stopped at 120 s, with 600 of them rewritten and nothing to undo), so
+# 2 GB leaves a margin of about two.
+MAX_ART_BYTES = 2 * 1024 ** 3
 
 # History configuration
 MAX_HISTORY_ITEMS = 1000
