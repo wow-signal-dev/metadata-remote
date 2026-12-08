@@ -855,7 +855,7 @@
          * through them in this order; a new header button only needs an entry here.
          */
         headerIcons: {
-            folders: ['subfolders', 'filter', 'sort', 'sort-direction'],
+            folders: ['refresh', 'subfolders', 'filter', 'sort', 'sort-direction'],
             files: ['select', 'subfolders', 'filter', 'sort', 'sort-direction']
         },
         

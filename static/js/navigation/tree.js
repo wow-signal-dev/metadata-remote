@@ -425,9 +425,9 @@
                 
                 const isExpanded = children.classList.contains('expanded');
                 
-                // Fetch the subfolders when they are not shown yet, and also when a
-                // folder search drew this folder before its own data was fetched
-                if ((!isExpanded && children.children.length === 0) || !State.treeData[item.path]) {
+                // Read the subfolders whenever the folder is opened (another program may have
+                // changed them), and when a folder search drew it before its own data was read
+                if (!isExpanded || !State.treeData[item.path]) {
                     this.loadTreeChildren(item.path, children, level + 1);
                 }
                 
@@ -464,28 +464,28 @@
         },
 
         /**
-         * Load children for a tree node
+         * Read the subfolders of a folder from the server and merge them into what is
+         * kept and shown (see applyLevel). Called whenever a folder is opened.
          * @param {string} path - Folder path
-         * @param {HTMLElement} container - Container element
-         * @param {number} level - Depth level
+         * @returns {Promise<boolean>} Whether the rows on screen changed
          */
-        async loadTreeChildren(path, container, level) {
-            try {
-                const data = await API.loadTreeChildren(path);
-                State.treeData[path] = data.items;
-                
-                // Draw the subfolders afresh (they may already be shown by a folder search)
-                container.innerHTML = '';
-                const sortedItems = this.sortItems(this.itemsFor(path));
-                
-                sortedItems.forEach(item => {
-                    if (item.type === 'folder') {
-                        container.appendChild(this.createTreeItem(item, level));
-                    }
-                });
-            } catch (err) {
-                console.error('Error loading tree children:', err);
-            }
+        loadTreeChildren(path) {
+            // Kept while it is under way, for whoever needs the answer (pendingChildren)
+            const load = (async () => {
+                try {
+                    const data = await API.loadTreeChildren(path);
+                    
+                    // Rows of folders that are still there stay as they are
+                    return this.applyLevel(path, data.items || []);
+                } catch (err) {
+                    console.error('Error loading tree children:', err);
+                    return false;
+                } finally {
+                    if (childrenLoads.get(path) === load) childrenLoads.delete(path);
+                }
+            })();
+            childrenLoads.set(path, load);
+            return load;
         },
 
         /**
@@ -884,6 +884,352 @@
                 const currentPath = element.dataset.path;
                 element.dataset.path = newPath + currentPath.substring(oldPath.length);
             });
+        },
+        
+        // =============================
+        // Following changes made to the library outside the app
+        // =============================
+        
+        /**
+         * The row of a folder ('' is the "Top-level files" row)
+         * @param {string} path - Folder path
+         * @returns {HTMLElement|null}
+         */
+        rowFor(path) {
+            return document.querySelector(`#folder-tree .tree-item[data-path="${CSS.escape(path)}"]`);
+        },
+        
+        /**
+         * The folders whose subfolders are on screen, parents before their children:
+         * expanded, and inside expanded folders all the way up.
+         * @returns {Array<string>} Paths
+         */
+        shownLevels() {
+            const paths = [];
+            document.querySelectorAll('#folder-tree .tree-children.expanded').forEach(children => {
+                const row = children.parentElement;
+                let hidden = false;
+                for (let up = row.parentElement; up && up.id !== 'folder-tree'; up = up.parentElement) {
+                    if (up.classList.contains('tree-children') && !up.classList.contains('expanded')) hidden = true;
+                }
+                if (!hidden && row.dataset.path && State.expandedFolders.has(row.dataset.path)) {
+                    paths.push(row.dataset.path);
+                }
+            });
+            return paths;
+        },
+        
+        /**
+         * Take a list of subfolders that was just read for a folder ('' for the top
+         * level). The kept copy is brought up to date and the rows on screen are merged
+         * with it: the row of a folder that is still there is not touched, so what is
+         * expanded, selected, focused or being renamed stays as it is, and when nothing
+         * differs the page is not touched at all.
+         * @param {string} path - Folder path
+         * @param {Array} items - The folder's subfolders as the server lists them now
+         * @param {boolean} [rootHasAudio] - For the top level: whether the library root holds audio files
+         * @returns {boolean} Whether the rows on screen changed
+         */
+        applyLevel(path, items, rootHasAudio) {
+            const row = path === '' ? null : this.rowFor(path);
+            if (path !== '' && !row) {
+                return false;  // renamed or removed since the list was asked for
+            }
+            
+            const kept = State.treeData[path] || [];
+            const keptByPath = new Map(kept.map(item => [item.path, item]));
+            const listed = new Set(items.map(item => item.path));
+            const hadSubfolders = State.treeData[path] ? kept.some(item => item.type === 'folder') : null;
+            
+            // The rows hold the objects of their folders: those are kept and brought up to date
+            State.treeData[path] = items.map(item => {
+                const known = keptByPath.get(item.path);
+                return known ? Object.assign(known, item) : item;
+            });
+            kept.filter(item => !listed.has(item.path)).forEach(item => this.forgetFolder(item.path));
+            if (path === '' && rootHasAudio !== undefined) {
+                State.rootHasAudio = rootHasAudio === true;
+            }
+            
+            // A search result at the top level is a tree of its own
+            let changed = false;
+            if (!(path === '' && State.folderSearch)) {
+                const container = path === '' ? document.getElementById('folder-tree') : row.querySelector(':scope > .tree-children');
+                changed = this.mergeRows(path, container);
+            }
+            if (path === '' && !State.folderSearch) {
+                const count = document.getElementById('folder-count');
+                const text = `(${State.treeData[''].filter(item => item.type === 'folder').length})`;
+                if (count.textContent !== text) count.textContent = text;
+            }
+            
+            // An empty file list offers "Show files in subfolders" only for a folder that has some
+            const hasSubfolders = State.treeData[path].some(item => item.type === 'folder');
+            const Files = window.MetadataRemote.Files && window.MetadataRemote.Files.Manager;
+            if (Files && hadSubfolders !== hasSubfolders && path === State.currentPath
+                && Files.listedFolder() && State.currentFiles.length === 0) {
+                Files.renderFileList();
+            }
+            return changed;
+        },
+        
+        /**
+         * Drop what is kept about a folder that no longer exists, and about every folder beneath it
+         * @param {string} path - Folder path
+         */
+        forgetFolder(path) {
+            const inside = key => key === path || key.startsWith(path + '/');
+            Object.keys(State.treeData).filter(inside).forEach(key => delete State.treeData[key]);
+            [State.expandedFolders, expandedBeforeSearch].forEach(set => {
+                if (set) Array.from(set).filter(inside).forEach(key => set.delete(key));
+            });
+        },
+        
+        /**
+         * Bring the rows under a folder in line with its subfolders as they are kept:
+         * rows of folders that are gone are removed, new folders get a row at their
+         * place in the sort order, and the other rows stay the elements they were.
+         * @param {string} path - Folder path ('' for the top level)
+         * @param {HTMLElement} container - The element that holds the rows
+         * @returns {boolean} Whether anything had to be changed
+         */
+        mergeRows(path, container) {
+            const level = path === '' ? 0 : this.getLevel(path) + 1;
+            const present = Array.from(container.children).filter(element => element.classList.contains('tree-item'));
+            const rows = new Map(present.map(element => [element.dataset.path, element]));
+            
+            const wanted = [];
+            if (path === '' && State.rootHasAudio) {
+                wanted.push(rows.get('') || this.createRootItem());
+            }
+            this.sortItems(this.itemsFor(path)).forEach(item => {
+                if (item.type === 'folder') {
+                    wanted.push(rows.get(item.path) || this.createTreeItem(item, level));
+                }
+            });
+            
+            if (wanted.length === present.length && wanted.every((element, i) => element === present[i])) {
+                return false;
+            }
+            
+            const staying = new Set(wanted);
+            const focused = document.activeElement;
+            let lostSelection = null;
+            
+            UIUtils.keepScrollPosition(
+                document.querySelector('.folders-scroll-area'),
+                '.tree-item-content',
+                content => content.parentElement.dataset.path,
+                () => {
+                    present.filter(element => !staying.has(element)).forEach(element => {
+                        const selected = State.selectedTreeItem;
+                        if (selected && element.contains(selected)) {
+                            lostSelection = {
+                                keyboardFocus: selected.classList.contains('keyboard-focus'),
+                                focus: element.contains(focused)
+                            };
+                        }
+                        if (State.editingFolder && element.contains(State.editingFolder)) {
+                            this.cancelFolderRename();
+                        }
+                        element.remove();
+                    });
+                    // A row that stays is moved only when the order itself has changed
+                    wanted.forEach((element, i) => {
+                        if (container.children[i] !== element) {
+                            container.insertBefore(element, container.children[i] || null);
+                        }
+                    });
+                }
+            );
+            
+            // Moving a row takes the keyboard focus out of it
+            if (!lostSelection && focused && focused !== document.activeElement && container.contains(focused)) {
+                focused.focus({ preventScroll: true });
+            }
+            if (lostSelection) {
+                this.selectionRemoved(path, lostSelection);
+            }
+            return true;
+        },
+        
+        /**
+         * The selected folder is no longer in the library. The nearest folder above it
+         * that still exists becomes the selected one; at the top level the "Top-level
+         * files" row, or else the first folder. Its files are listed.
+         * @param {string} path - The folder whose rows were merged ('' for the top level)
+         * @param {Object} had - What the removed row had: keyboardFocus (the outline), focus (the browser's focus)
+         */
+        selectionRemoved(path, had) {
+            const row = path === '' ? document.querySelector('#folder-tree .tree-item') : this.rowFor(path);
+            State.selectedTreeItem = row || null;
+            if (row) {
+                row.classList.add('selected');
+                if (had.keyboardFocus) row.classList.add('keyboard-focus');
+                if (had.focus) {
+                    const content = row.querySelector('.tree-item-content');
+                    content.setAttribute('tabindex', '0');
+                    content.focus({ preventScroll: true });
+                }
+            }
+            const Files = window.MetadataRemote.Files && window.MetadataRemote.Files.Manager;
+            if (Files) Files.listedFolderGone(row ? row.dataset.path : '');
+        },
+        
+        /**
+         * Draw the whole tree anew without the rows on screen moving, and with the
+         * outline of the selected folder kept. For a search result that changed.
+         */
+        rebuildTreeInPlace() {
+            const selected = State.selectedTreeItem;
+            const keyboardFocus = !!selected && selected.classList.contains('keyboard-focus');
+            const focus = !!selected && selected.contains(document.activeElement);
+            
+            UIUtils.keepScrollPosition(
+                document.querySelector('.folders-scroll-area'),
+                '.tree-item-content',
+                content => content.parentElement.dataset.path,
+                () => this.rebuildTree()
+            );
+            
+            const now = State.selectedTreeItem;
+            if (now && now !== selected && now.isConnected) {
+                if (keyboardFocus) now.classList.add('keyboard-focus');
+                if (focus) {
+                    const content = now.querySelector('.tree-item-content');
+                    content.setAttribute('tabindex', '0');
+                    content.focus({ preventScroll: true });
+                }
+            }
+        },
+        
+        /**
+         * Read the top level and the folders whose subfolders are on screen from the
+         * server again, one request after the other, and merge what changed.
+         * Not while a folder search is shown (its result is a tree of its own) and
+         * not while a folder is being renamed.
+         * @param {Object} options - limit: the most folders to read besides the top level
+         *                           (the path to the selected folder comes first);
+         *                           isCurrent: () => false once the refresh is to stop
+         * @returns {Promise<Object>} {requests, changed, skipped: folders left out by the limit,
+         *                            deferred: true when the tree was not read at all}
+         */
+        async refreshLevels(options = {}) {
+            const result = { requests: 0, changed: false, skipped: 0, deferred: false };
+            const stopped = () => (options.isCurrent && !options.isCurrent())
+                || !!State.folderSearch || !!State.foldersFilter.trim() || !!State.editingFolder;
+            if (stopped()) {
+                result.deferred = true;
+                return result;
+            }
+            
+            result.requests++;
+            const top = await API.loadTree();
+            if (stopped()) {
+                result.deferred = true;
+                return result;
+            }
+            if (this.applyLevel('', top.items || [], top.rootHasAudio === true)) result.changed = true;
+            
+            // The path to the selected folder first, then from the top of the tree down
+            let levels = this.shownLevels();
+            const selected = State.selectedTreeItem ? State.selectedTreeItem.dataset.path : '';
+            const leadsToSelected = path => !!selected && (selected === path || selected.startsWith(path + '/'));
+            levels = levels.filter(leadsToSelected).concat(levels.filter(path => !leadsToSelected(path)));
+            if (options.limit !== undefined && levels.length > options.limit) {
+                result.skipped = levels.length - options.limit;
+                levels = levels.slice(0, options.limit);
+            }
+            
+            for (const path of levels) {
+                // A level read earlier in this refresh may have taken the folder away
+                const row = this.rowFor(path);
+                if (!row || !State.expandedFolders.has(path)) continue;
+                
+                result.requests++;
+                let data;
+                try {
+                    data = await API.loadTreeChildren(path);
+                } catch (err) {
+                    if (err.status === 404) continue;  // removed this moment: the next refresh takes its row away
+                    throw err;
+                }
+                if (stopped()) {
+                    result.deferred = true;
+                    return result;
+                }
+                if (this.applyLevel(path, data.items || [])) result.changed = true;
+            }
+            return result;
+        },
+        
+        /**
+         * The request for a folder's subfolders that is under way, if any
+         * @param {string} path - Folder path
+         * @returns {Promise|null}
+         */
+        pendingChildren(path) {
+            return childrenLoads.get(path) || null;
+        },
+        
+        /**
+         * Enter on a folder that had no subfolders when it was last read: read it
+         * again, and open it if another program has given it some since.
+         * @param {string} path - Folder path
+         * @returns {Promise<boolean>} Whether the folder was opened
+         */
+        async expandIfSubfolders(path) {
+            await this.loadTreeChildren(path);
+            const row = this.rowFor(path);
+            const items = State.treeData[path] || [];
+            if (!row || !items.some(item => item.type === 'folder')) {
+                return false;
+            }
+            row.querySelector(':scope > .tree-children').classList.add('expanded');
+            row.querySelector(':scope > .tree-item-content .tree-icon').innerHTML = '📂';
+            State.expandedFolders.add(path);
+            return true;
+        },
+        
+        /**
+         * Run the folder search that is shown once more, for a refresh. A result
+         * that lists the same folders is dropped; a new one is drawn without the rows
+         * on screen moving. (runFolderSearch() is for a new filter text: it always draws.)
+         * @returns {Promise<boolean>} Whether the tree was drawn anew
+         */
+        async refreshFolderSearch() {
+            const query = State.foldersFilter.trim();
+            if (!query) return false;
+            
+            const request = ++folderSearchRequest;
+            const data = await API.searchFolders(query);
+            if (request !== folderSearchRequest) return false;  // a newer search has started
+            
+            const tree = data.tree || {};
+            if (State.folderSearch && State.folderSearch.query === query && sameSearchTree(State.folderSearch.tree, tree)) {
+                return false;
+            }
+            if (!State.folderSearch) {
+                expandedBeforeSearch = new Set(State.expandedFolders);
+            }
+            State.folderSearch = { query, tree, matchCount: data.matchCount || 0, truncated: !!data.truncated };
+            State.expandedFolders = new Set(Object.keys(tree).filter(path => path !== ''));
+            this.rebuildTreeInPlace();
+            return true;
         }
     };
+    
+    // Requests for a folder's subfolders that are under way, by folder path
+    const childrenLoads = new Map();
+    
+    /**
+     * Whether two results of a folder search list the same folders
+     */
+    function sameSearchTree(a, b) {
+        const flat = tree => JSON.stringify(Object.keys(tree).sort().map(key => [
+            key,
+            tree[key].map(item => [item.path, item.name, item.match !== false, item.created || 0, item.size || 0]).sort()
+        ]));
+        return flat(a) === flat(b);
+    }
 })();

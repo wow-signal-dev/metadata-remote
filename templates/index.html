@@ -54,6 +54,7 @@
             <div class="pane-header">
                 <span>Folders <span class="file-count" id="folder-count">(0)</span></span>
                 <div class="icon-controls">
+                    <button class="control-icon" id="folders-refresh-btn" title="Refresh folders and files" aria-label="Refresh folders and files" tabindex="0"><span class="refresh-icon">🔄</span></button>
                     <button class="control-icon subfolders-btn" id="folders-subfolders-btn" title="Include subfolders" aria-label="Include subfolders" aria-pressed="false" tabindex="0">
                         🗂️
                     </button>
@@ -430,6 +431,10 @@
                             <span class="help-description">Toggle theme</span>
                             <span class="help-keys"><span class="help-key">Alt</span><span class="help-key-plus">+</span><span class="help-key">T</span></span>
                         </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Read folders and files again</span>
+                            <span class="help-keys"><span class="help-key">🔄</span> in Folders</span>
+                        </div>
                     </div>
                 </div>
 
@@ -576,6 +581,7 @@
 
     <!-- Navigation modules -->
     <script src="{{ url_for('static', filename='js/navigation/tree.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/navigation/refresh.js') }}"></script>
     
     <!-- Navigation utilities -->
     <script src="{{ url_for('static', filename='js/navigation/keyboard-utils.js') }}"></script>

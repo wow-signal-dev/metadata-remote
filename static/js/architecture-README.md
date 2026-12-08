@@ -2,7 +2,7 @@
 
 ## Overview
 
-Metadata Remote's JavaScript code has a modular architecture. It consists of 25 specialized modules coordinated by a central application controller (`app.js`), providing clean separation of concerns and maintainability. There is no build step and no framework: each module is a plain script loaded by `templates/index.html`.
+Metadata Remote's JavaScript code has a modular architecture. It consists of 26 specialized modules coordinated by a central application controller (`app.js`), providing clean separation of concerns and maintainability. There is no build step and no framework: each module is a plain script loaded by `templates/index.html`.
 
 ## Architecture Diagram
 
@@ -49,6 +49,7 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 25 
              │ • keyboard-  │
              │   utils      │
              │ • contexts/* │
+             │ • refresh    │
              └──────────────┘
 ```
 
@@ -65,9 +66,9 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 25 
 6. **ui/theme-toggle.js** - Dark/light theme switching, remembered in `localStorage`
 7. **ui/mobile.js** - Single-pane phone layout (tab bar, drill-down, Back navigation) and touch support
 
-### Feature Modules (18 modules)
+### Feature Modules (19 modules)
 8. **audio/player.js** - Audio playback controls and streaming
-9. **navigation/tree.js** - Folder tree structure, sorting, filtering and folder renaming
+9. **navigation/tree.js** - Folder tree structure, sorting, filtering and folder renaming; reads a folder's subfolders again whenever it is expanded and merges them into the rows on screen
 10. **navigation/keyboard-utils.js** - Reusable keyboard handling, scrolling and event utilities
 11. **navigation/focus-manager.js** - Focus state, indicators, history and visibility
 12. **navigation/state-machine.js** - Navigation states and transitions
@@ -84,8 +85,9 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 25 
 23. **metadata/transition-controller.js** - Automatic switching between inline and modal editing by character count
 24. **metadata/field-edit-modal.js** - Modal editor for oversized metadata fields
 25. **history/manager.js** - Undo/redo functionality
+26. **navigation/refresh.js** - Library refresh: reads the tree and the file list again when the tab or window comes back and when the refresh button is pressed (loaded right after `tree.js`; listed last so that the numbers above stay)
 
-Scripts are loaded in this order: core, UI, audio, navigation (tree, utilities, contexts, keyboard), files, metadata, history, then `app.js`.
+Scripts are loaded in this order: core, UI, audio, navigation (tree, refresh, utilities, contexts, keyboard), files, metadata, history, then `app.js`.
 
 ## Design Patterns
 
@@ -122,7 +124,7 @@ ModuleName.init({
 });
 ```
 
-A few modules initialize themselves on `DOMContentLoaded` and need no callbacks (for example `ui/theme-toggle.js` and `ui/mobile.js`).
+A few modules initialize themselves on `DOMContentLoaded` and need no callbacks (for example `ui/theme-toggle.js`, `ui/mobile.js` and `navigation/refresh.js`).
 
 ### 5. Centralized State Management
 All application state is managed in `state.js`.
@@ -133,6 +135,7 @@ Where a module only needs to announce something, it dispatches a custom DOM even
 | Event | Dispatched by | Target | Detail |
 |-------|---------------|--------|--------|
 | `mdrm:files-loaded` | `files/manager.js` (`loadFiles()`) | `document` | `{ path, count }` |
+| `mdrm:refreshed` | `navigation/refresh.js` (`run()`), after every refresh | `document` | `{ manual, requests, treeChanged, filesChanged, foldersSkipped, filesSkipped, error }` |
 | `themeChanged` | `ui/theme-toggle.js` | `document` | `{ theme }` |
 | `panechange` | `navigation/contexts/pane-navigation.js` | `window` | `{ pane }` |
 
@@ -156,13 +159,14 @@ Where a module only needs to announce something, it dispatches a custom DOM even
 - **mobile.js**: Owns `body[data-mobile-pane]` (the pane shown on screens up to 768px wide), the bottom tab bar, drill-down taps, browser Back navigation, long-press folder rename, first-tap field editing and on-screen keyboard awareness. The layout itself is CSS (`static/css/main.css`, block "Mobile & touch optimization")
 
 ### Navigation Modules
-- **tree.js**: Folder tree loading, sorting, filtering, expansion state and inline folder rename
+- **tree.js**: Folder tree loading, sorting, filtering, expansion state and inline folder rename. `applyLevel()` merges a freshly read list of subfolders into the kept data and the rows on screen without touching rows that stay; `refreshLevels()` does that for the top level and every folder whose subfolders are on screen
+- **refresh.js**: Decides when the lists are read again (tab visible, window focus, page restored from the back-forward cache, the 🔄 button), not more often than every five seconds unless asked, one request after the other; calls `Tree.refreshLevels()` and `Files.Manager.refreshFiles()`
 - **keyboard.js**: Registers keyboard routes, global key handling, click-to-edit for metadata fields
 - **router.js**, **state-machine.js**, **focus-manager.js**, **keyboard-utils.js**: Infrastructure for keyboard navigation
 - **contexts/**: Per-area keyboard behaviour (panes, header, lists, form)
 
 ### File Management
-- **files/manager.js**: File listing, metadata loading, filename editing, filtering
+- **files/manager.js**: File listing, metadata loading, filename editing, filtering. `refreshFiles()` reads the list shown again without clearing anything and `applyRefreshedFiles()` merges it (scroll position, selection, focus and playback stay)
 
 ### Metadata Modules
 - **editor.js**: Field rendering and editing, field creation and deletion, batch operations, save/reset
@@ -241,6 +245,7 @@ static/
 │   │   └── mobile.js           # Phone layout and touch support
 │   ├── navigation/
 │   │   ├── tree.js             # Tree navigation
+│   │   ├── refresh.js          # Library refresh
 │   │   ├── keyboard.js         # Keyboard handling
 │   │   ├── keyboard-utils.js   # Keyboard utilities
 │   │   ├── focus-manager.js    # Focus management

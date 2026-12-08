@@ -192,18 +192,18 @@
         },
 
         /**
-         * Whether a folder has subfolders. Its children are fetched when the
-         * folder is first tapped, so wait briefly for that to land.
+         * Whether a folder has subfolders. Its children are read whenever the
+         * folder is tapped open, so wait for that answer.
          * @param {string} path - Folder path
          * @returns {Promise<boolean|null>} null when it could not be determined
          */
         async folderHasSubfolders(path) {
             for (let attempt = 0; attempt < 30; attempt++) {
                 const children = State.treeData[path];
-                if (children) {
-                    return children.some(child => child.type === 'folder');
-                }
-                await new Promise(resolve => setTimeout(resolve, 50));
+                const reading = window.MetadataRemote.Navigation.Tree.pendingChildren(path);
+                if (children && !reading) return children.some(child => child.type === 'folder');
+                // Not read yet, or being read again
+                await (reading || new Promise(resolve => setTimeout(resolve, 50)));
             }
             return null;
         },

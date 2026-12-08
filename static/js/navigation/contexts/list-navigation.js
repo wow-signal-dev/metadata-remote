@@ -486,11 +486,11 @@
                     const isExpanded = children.classList.contains('expanded');
                     
                     if (!isExpanded) {
-                        // Expand
-                        if (children.children.length === 0) {
-                            // Load children if not already loaded
-                            TreeNav.loadTreeChildren(folderPath, children, TreeNav.getLevel(folderPath) + 1);
-                        }
+                        // Expand. The subfolders are read from the server each time, as on
+                        // a click: another program may have changed them since they were
+                        // last read. Rows of folders that are still there stay as they are.
+                        TreeNav.loadTreeChildren(folderPath, children, TreeNav.getLevel(folderPath) + 1);
+                        
                         children.classList.add('expanded');
                         window.MetadataRemote.State.expandedFolders.add(folderPath);
                         if (icon) icon.innerHTML = '📂';
@@ -503,8 +503,8 @@
                     // DO NOT load files, DO NOT move focus - just return
                     return;
                 } else {
-                    // No subfolders - do nothing
-                    return;
+                    // No subfolders as far as is known: ask again, and open it if it has some now
+                    return TreeNav.expandIfSubfolders(folderPath);
                 }
             } else if (window.MetadataRemote.State.focusedPane === 'files' && window.MetadataRemote.State.selectedListItem) {
                 const filepath = window.MetadataRemote.State.selectedListItem.dataset.filepath;

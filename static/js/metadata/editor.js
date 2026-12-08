@@ -2843,6 +2843,81 @@
         // Expose dynamicFields for modal access
         get dynamicFields() {
             return dynamicFields;
+        },
+        
+        // =============================
+        // Files that disappeared from the library (found by a refresh of the lists)
+        // =============================
+        
+        /**
+         * Whether the pane holds something that loading it anew would lose: text typed
+         * into a field and not saved, an image waiting to be applied, an open
+         * add-field form or image address box with text, an open delete confirmation,
+         * the long-field editor.
+         * @returns {boolean}
+         */
+        hasUnsavedInput() {
+            const edited = Array.from(document.querySelectorAll(
+                '#standard-fields-container input[data-field], #dynamic-fields-container input[data-field]'
+            )).some(input => input.value !== String(State.originalMetadata[input.dataset.field] || ''));
+            if (edited || State.pendingAlbumArt) return true;
+            
+            const open = id => {
+                const element = document.getElementById(id);
+                return !!element && element.style.display !== 'none';
+            };
+            const hasText = id => {
+                const element = document.getElementById(id);
+                return !!element && element.value.trim() !== '';
+            };
+            if (open('new-field-form') && (hasText('new-field-name') || hasText('new-field-value'))) return true;
+            if (open('art-url-box') && hasText('art-url-input')) return true;
+            if (document.querySelector('.delete-confirmation')) return true;
+            
+            const Modal = window.MetadataRemote.Metadata.FieldEditModal;
+            return !!Modal && Modal.isOpen();
+        },
+        
+        /**
+         * Say above the fields that files the pane shows are no longer in the library.
+         * The pane itself is left as it is; the line goes when the pane is drawn next.
+         * @param {number} gone - How many of the files shown are gone
+         * @param {number} total - How many files the pane shows
+         */
+        showGoneNotice(gone, total) {
+            const notice = document.getElementById('selection-notice');
+            if (!notice) return;
+            this.clearGoneNotice();
+            
+            let text;
+            if (total === 1) {
+                text = 'This file is no longer in the library: another program renamed, moved or deleted it. Nothing can be saved to it.';
+            } else if (gone === total) {
+                text = 'These files are no longer in the library: another program renamed, moved or deleted them. Nothing can be saved to them.';
+            } else {
+                text = `${gone.toLocaleString('en-US')} of these ${total.toLocaleString('en-US')} files are no longer in the library. `
+                     + 'The pane is left as it is because it holds unsaved input, and nothing can be saved from it. Click a file to go on with the files that are left.';
+            }
+            const line = document.createElement('div');
+            line.className = 'selection-notice-problem';
+            line.dataset.gone = 'true';
+            line.textContent = text;
+            notice.appendChild(line);
+            notice.classList.add('has-problem');
+            notice.style.display = '';
+        },
+        
+        /**
+         * Take the line of showGoneNotice() away again
+         */
+        clearGoneNotice() {
+            const notice = document.getElementById('selection-notice');
+            if (!notice) return;
+            notice.querySelectorAll('[data-gone]').forEach(line => line.remove());
+            if (!notice.children.length) {
+                notice.classList.remove('has-problem');
+                notice.style.display = 'none';
+            }
         }
     };
 })();

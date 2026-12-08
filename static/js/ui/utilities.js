@@ -181,6 +181,44 @@
             }
             
             return badgeHtml;
+        },
+        
+        /**
+         * Change the rows of a scrolling list without the rows on screen moving: the
+         * first row in view is where it was afterwards, whatever was added or removed
+         * above it. A list scrolled to its top stays at its top.
+         * @param {HTMLElement} scroller - The scrolling element
+         * @param {string} rowSelector - Selector of the rows inside it
+         * @param {Function} keyOf - Row element -> text that names the row (the rows may be drawn anew)
+         * @param {Function} change - Makes the change
+         */
+        keepScrollPosition(scroller, rowSelector, keyOf, change) {
+            if (!scroller || scroller.scrollTop === 0) {
+                change();
+                return;
+            }
+            const scrollTop = scroller.scrollTop;
+            const edge = scroller.getBoundingClientRect().top;
+            let key = null;
+            let top = 0;
+            for (const row of scroller.querySelectorAll(rowSelector)) {
+                const box = row.getBoundingClientRect();
+                if (box.height > 0 && box.bottom > edge) {
+                    key = keyOf(row);
+                    top = box.top;
+                    break;
+                }
+            }
+            
+            change();
+            
+            const row = key === null ? null
+                : Array.from(scroller.querySelectorAll(rowSelector)).find(candidate => keyOf(candidate) === key);
+            if (row) {
+                scroller.scrollTop += row.getBoundingClientRect().top - top;
+            } else {
+                scroller.scrollTop = scrollTop;
+            }
         }
     };
 })();

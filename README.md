@@ -51,6 +51,7 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 - **Direct editing** - Rename files and folders without leaving the interface
 - **Library-wide folder search** - Type in the Folders filter to find any folder at any depth, without opening its parents first
 - **Subfolder listing** - Switch on "Include subfolders" to list a folder's files together with those of every folder beneath it
+- **Follows the library** - Folders and files added, renamed or removed by another program show up when you come back to the tab, or at once with the refresh button; no reload, and nothing you typed is lost
 - **Format support** - MP3, FLAC, OGG, OPUS, M4A, M4B, WMA, WAV, and WavPack
 - **Album art control** - Upload or fetch from a web address, preview, delete, and bulk apply artwork with automatic corruption repair
 - **Editing history** - Full undo/redo for up to 1000 operations, including bulk changes
@@ -125,6 +126,7 @@ On screens up to 768px wide the three panes are shown one at a time:
 - **Long-press a folder** to rename it; tap the filename in the Metadata pane to rename a file
 - **Select several files**: tap ☑️ in the Files header, then tap the files to tick them; **All** (shown next to it) ticks every file in the list. The list stays on screen while you tick; the Metadata tab shows the number of selected files and leads to them
 - **Include subfolders** (🗂️) is in the header of both the Folders and the Files pane; with it on, a tap on a folder goes to the Files pane whenever there is a file to list
+- **Refresh** (🔄) is in the header of the Folders pane and reads the folders and the file list again; coming back to the browser from another app does the same by itself
 
 Tablets and other wide touch screens keep the three-pane layout, with larger controls and dividers that can be dragged by touch.
 
@@ -134,6 +136,14 @@ Tablets and other wide touch screens keep the three-pane layout, with larger con
 - **Sorting**: Folders can be sorted by name, date modified or size; files also by type.
 - **Include subfolders**: Click 🗂️ in the header of the Folders or Files pane to list every audio file beneath the selected folder, with each file's subfolder shown on its row. The switch is off whenever the page is loaded, so a large library is never read through unasked. At most 10,000 files are listed; choose a folder further down to see the rest. A folder that holds only subfolders offers a "Show files in subfolders" button in its empty list.
 - **Top-level files**: Audio files placed directly in the mounted music directory, outside any folder, are listed under **Top-level files** at the top of the Folders pane.
+- **Changes made outside Metadata Remote**: When another program adds, renames, moves or deletes folders or files (a file manager, a downloader, a copy over the network), the page follows without a reload:
+  - **Coming back** to the tab or the window reads the folders that are open in the tree and the file list on screen again, at most once every five seconds.
+  - **Expanding a folder** always reads its subfolders again.
+  - **🔄 in the header of the Folders pane** does the same at once, also with a keyboard (arrow keys to the icon, then Enter).
+  - **What stays**: the expanded folders, the scroll position, the selected folder and files, filters and sort order, text you typed and have not saved, and a file that is playing. The tags shown for the open file are not read again.
+  - **A folder or file that is gone**: a deleted or renamed folder leaves the tree, and if it was the selected one the folder above it is selected. A file that is gone leaves the list and the selection. If it was the open file, the Metadata pane keeps what it shows, with a line saying that the file is no longer in the library, so nothing you typed disappears; open another file to go on.
+  - **While the Folders filter has text**, coming back leaves the search result as it is; press 🔄 to search again.
+  - **Large views**: Coming back reads at most 25 open folders besides the top level, and with "Include subfolders" on it reads the list again only when it holds up to 1,000 files. 🔄 always reads everything shown.
 
 ### Selecting Several Files
 Select several files in the Files pane to see what they have in common and to change them together. A selection lives in the list that is shown (with "Include subfolders" on, that can span many folders); choosing another folder starts again without a selection.

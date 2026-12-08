@@ -54,9 +54,9 @@
             // Set up the new file controls instead of the old filter box
             this.setupFileControls();
             
-            // The metadata pane follows the selection
+            // The metadata pane follows the selection (not while a refresh holds the pane: see applyRefreshedFiles)
             document.addEventListener('mdrm:selection-changed', (e) => {
-                this.selectionChanged((e.detail && e.detail.paths) || []);
+                if (holdPane) this.cancelPendingSelectionLoad(); else this.selectionChanged((e.detail && e.detail.paths) || []);
             });
         },
         
@@ -307,7 +307,7 @@
             // A list with subfolders can take a while: an answer that arrives after
             // another list was asked for is dropped
             const requestId = ++State.loadFilesRequestId;
-            
+            listed = null;  // no list to refresh until this one has arrived
             try {
                 const data = await API.loadFiles(folderPath, State.includeSubfolders);
                 if (requestId !== State.loadFilesRequestId) {
@@ -317,7 +317,7 @@
                 // Store the raw file data
                 State.currentFiles = data.files;
                 State.filesTruncated = !!data.truncated;
-                
+                listed = { path: folderPath, recursive: !!data.recursive };
                 // Update count before filtering
                 document.getElementById('file-count').textContent = `(${data.files.length})`;
                 
@@ -1222,6 +1222,214 @@
             }
             
             UIUtils.setFormEnabled(true);
+        },
+        
+        // =============================
+        // Following changes made to the library outside the app
+        // =============================
+        
+        /**
+         * The files the metadata pane shows: the open file, or the files of the selection shown
+         * @returns {Array<string>} Paths
+         */
+        paneFiles() {
+            if (State.selectionShown) {
+                return (State.multiSummary ? State.multiSummary.paths : State.selectedFiles).slice();
+            }
+            return State.currentFile ? [State.currentFile] : [];
+        },
+        
+        /**
+         * Read the file list that is shown from the server again and merge what changed.
+         * Nothing is cleared, nothing says "loading", playback goes on and the metadata
+         * pane is not read again. An answer that arrives after another list was asked
+         * for is dropped.
+         * @param {Object} [options] - manual: the user asked for it (the refresh button)
+         * @returns {Promise<Object>} {requests, changed, skipped: true when a long list
+         *                            with subfolders was left alone}
+         */
+        async refreshFiles(options = {}) {
+            const result = { requests: 0, changed: false, skipped: false };
+            const shown = listed;
+            
+            // No list yet, or another one is on its way
+            if (!shown || shown.path !== State.currentPath || shown.recursive !== State.includeSubfolders) {
+                return result;
+            }
+            // A long list with subfolders walks a large part of the library
+            if (shown.recursive && !options.manual
+                && (State.filesTruncated || State.currentFiles.length > AUTO_REFRESH_RECURSIVE_FILES)) {
+                result.skipped = true;
+                return result;
+            }
+            
+            const requestId = State.loadFilesRequestId;
+            let files;
+            let truncated = false;
+            result.requests++;
+            try {
+                const data = await API.loadFiles(shown.path, shown.recursive);
+                files = data.files || [];
+                truncated = !!data.truncated;
+            } catch (err) {
+                if (err.status !== 404) throw err;
+                files = [];  // the folder itself is gone
+            }
+            if (requestId !== State.loadFilesRequestId || listed !== shown) {
+                return result;
+            }
+            result.changed = this.applyRefreshedFiles(files, truncated);
+            return result;
+        },
+        
+        /**
+         * Take a file list that was just read for the folder shown. When it holds the
+         * same files, the page is not touched. Otherwise the list is drawn anew in
+         * place: scroll position, selection (by path), outline, keyboard focus and
+         * playback stay. Files that are gone leave the selection; the metadata pane is
+         * not loaded anew where that would lose what it shows (see below).
+         * @param {Array} files - The files as the server lists them now
+         * @param {boolean} truncated - Whether the list was cut off at the server's limit
+         * @returns {boolean} Whether the list on screen changed
+         */
+        applyRefreshedFiles(files, truncated) {
+            const before = new Map(State.currentFiles.map(file => [file.path, file]));
+            const after = new Set(files.map(file => file.path));
+            
+            if (files.length === before.size && files.every(file => before.has(file.path))
+                && truncated === State.filesTruncated) {
+                // The same files. A date or size that changed (a tag was saved) only
+                // shows when the list is sorted by it
+                let touched = false;
+                files.forEach(file => {
+                    const known = before.get(file.path);
+                    if (known.date !== file.date || known.size !== file.size) {
+                        known.date = file.date;
+                        known.size = file.size;
+                        touched = true;
+                    }
+                });
+                if (!touched || (State.filesSort.method !== 'date' && State.filesSort.method !== 'size')) {
+                    return false;
+                }
+                files = State.currentFiles;
+            }
+            
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            const gone = path => before.has(path) && !after.has(path);
+            
+            // Files of the metadata pane that are gone. The pane is never loaded anew
+            // for one file that is gone or when every file it shows is gone (there is
+            // nothing to load), nor when it holds unsaved input: it stays as it is,
+            // with a line that says so. Otherwise it follows the smaller selection.
+            const shown = this.paneFiles();
+            const goneShown = shown.filter(gone);
+            const remaining = State.selectedFiles.filter(path => !gone(path));
+            const hold = goneShown.length > 0 && (!State.selectionShown || goneShown.length === shown.length
+                || remaining.length === 0 || Editor.hasUnsavedInput());
+            if (State.selectionShown && !hold && gone(State.currentFile)) {
+                // The focused file of the selection is gone: the first one that is left takes its place
+                State.currentFile = remaining[0];
+                State.originalFilename = remaining[0].split('/').pop();
+            }
+            const reappeared = !State.selectionShown && !!State.currentFile
+                && !before.has(State.currentFile) && after.has(State.currentFile);
+            
+            if (State.currentlyPlayingFile && gone(State.currentlyPlayingFile)) {
+                AudioPlayer.stopPlayback();
+            }
+            
+            // What the rows carry and a list drawn anew would lose
+            const list = document.getElementById('file-list');
+            const rowPath = element => {
+                const row = element && element.closest ? element.closest('#file-list li[data-filepath]') : null;
+                return row ? row.dataset.filepath : null;
+            };
+            const outlined = rowPath(list.querySelector('li.keyboard-focus'));
+            const focusInList = list.contains(document.activeElement);
+            const focused = focusInList ? rowPath(document.activeElement) : null;
+            const starting = rowPath(list.querySelector('.play-button.loading'));
+            
+            State.currentFiles = files;
+            State.filesTruncated = truncated;
+            holdPane = hold;
+            try {
+                UIUtils.keepScrollPosition(
+                    document.querySelector('.files-scroll-area'),
+                    'li[data-filepath]',
+                    row => row.dataset.filepath,
+                    () => this.renderFileList()
+                );
+            } finally {
+                holdPane = false;
+            }
+            
+            const rowOf = path => (path === null ? null : this.fileRows().find(row => row.dataset.filepath === path) || null);
+            const outlinedRow = rowOf(outlined);
+            if (outlinedRow) outlinedRow.classList.add('keyboard-focus');
+            const startingRow = rowOf(starting);
+            if (startingRow) startingRow.querySelector('.play-button').classList.add('loading');
+            if (focusInList) {
+                const focusedRow = rowOf(focused);
+                if (focusedRow) {
+                    focusedRow.setAttribute('tabindex', '0');
+                    focusedRow.focus({ preventScroll: true });
+                } else {
+                    document.getElementById('files-pane').focus({ preventScroll: true });
+                }
+            }
+            
+            if (hold) {
+                Editor.showGoneNotice(goneShown.length, shown.length);
+            } else if (reappeared) {
+                Editor.clearGoneNotice();
+            }
+            return true;
+        },
+        
+        /**
+         * The folder whose files are listed is no longer in the library (found by a
+         * refresh of the folder tree): list another folder in its place. Files of the
+         * metadata pane that were in the list are gone with it; the pane stays as it
+         * is, with a line that says so.
+         * @param {string} newPath - The folder to list instead
+         * @returns {Promise}
+         */
+        listedFolderGone(newPath) {
+            const inList = new Set((listed ? State.currentFiles : []).map(file => file.path));
+            const shown = this.paneFiles();
+            const goneShown = shown.filter(path => inList.has(path));
+            if (goneShown.length) {
+                window.MetadataRemote.Metadata.Editor.showGoneNotice(goneShown.length, shown.length);
+            }
+            // loadFiles announces the cleared selection before it first waits
+            holdPane = goneShown.length > 0;
+            try {
+                return this.loadFiles(newPath);
+            } finally {
+                holdPane = false;
+            }
+        },
+        
+        /**
+         * The folder whose files State.currentFiles holds
+         * @returns {{path: string, recursive: boolean}|null} null while there is no list
+         *          to refresh: none yet, one being read, or one that could not be read
+         */
+        listedFolder() {
+            return listed;
         }
     };
+    
+    // What State.currentFiles holds: { path, recursive }. null while there is no list,
+    // while one is being read and after one could not be read.
+    let listed = null;
+    
+    // Set while a refresh takes files away that the metadata pane shows and the pane
+    // is to stay as it is: the change of the selection then does not load it anew
+    let holdPane = false;
+    
+    // With subfolders included, a refresh that nobody asked for (the tab came back)
+    // reads the list again only when it is no longer than this
+    const AUTO_REFRESH_RECURSIVE_FILES = 1000;
 })();
