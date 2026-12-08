@@ -22,7 +22,15 @@ import os
 import logging
 from pathlib import Path
 
-from config import MUSIC_DIR, OWNER_UID, OWNER_GID, FORMAT_METADATA_CONFIG, logger
+from config import MUSIC_DIR, OWNER_UID, OWNER_GID, FORMAT_METADATA_CONFIG, SHOW_HIDDEN_FILES, logger
+
+# Folders a NAS keeps for its own use inside every media folder (Synology's
+# index and thumbnail folder). Hidden like dot-names; matched by exact name.
+SYSTEM_FOLDER_NAMES = ('@eaDir',)
+
+def is_hidden_name(name):
+    """Whether a file or folder name is hidden from listings (dot-names and NAS system folders, unless SHOW_HIDDEN_FILES is set)"""
+    return not SHOW_HIDDEN_FILES and (name.startswith('.') or name in SYSTEM_FOLDER_NAMES)
 
 def is_within_music_dir(filepath):
     """

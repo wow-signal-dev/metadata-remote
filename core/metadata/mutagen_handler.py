@@ -1122,6 +1122,10 @@ class MutagenHandler:
         if audio_file is None:
             return None
         
+        return self._album_art_of(audio_file)
+    
+    def _album_art_of(self, audio_file) -> Optional[str]:
+        """Album art of a file that is already open: base64-encoded image data or None"""
         try:
             if isinstance(audio_file, MP3):
                 # Look for APIC frames
@@ -1428,29 +1432,71 @@ class MutagenHandler:
                 logger.error(f"Could not read file: {filepath}")
                 return {}
             
-            discovered_fields = {}
-            
-            # Handle different format types
-            if isinstance(audio_file, MP3):
-                if hasattr(audio_file, 'tags') and audio_file.tags:
-                    discovered_fields = self._discover_id3_fields(audio_file.tags)
-            elif isinstance(audio_file, (FLAC, OggVorbis, OggOpus)):
-                discovered_fields = self._discover_vorbis_fields(audio_file)
-            elif isinstance(audio_file, MP4):
-                discovered_fields = self._discover_mp4_fields(audio_file)
-            elif isinstance(audio_file, ASF):
-                discovered_fields = self._discover_asf_fields(audio_file)
-            elif isinstance(audio_file, WavPack):
-                discovered_fields = self._discover_apev2_fields(audio_file)
-            elif isinstance(audio_file, WAVE):
-                if hasattr(audio_file, 'tags') and audio_file.tags:
-                    discovered_fields = self._discover_id3_fields(audio_file.tags)
-            
-            return discovered_fields
+            return self._discover_fields(audio_file)
             
         except Exception as e:
             logger.error(f"Error discovering metadata for {filepath}: {e}")
             return {}
+    
+    def _discover_fields(self, audio_file) -> Dict[str, Dict[str, Any]]:
+        """The fields discover_all_metadata() reports, from a file that is already open"""
+        discovered_fields = {}
+        
+        # Handle different format types
+        if isinstance(audio_file, MP3):
+            if hasattr(audio_file, 'tags') and audio_file.tags:
+                discovered_fields = self._discover_id3_fields(audio_file.tags)
+        elif isinstance(audio_file, (FLAC, OggVorbis, OggOpus)):
+            discovered_fields = self._discover_vorbis_fields(audio_file)
+        elif isinstance(audio_file, MP4):
+            discovered_fields = self._discover_mp4_fields(audio_file)
+        elif isinstance(audio_file, ASF):
+            discovered_fields = self._discover_asf_fields(audio_file)
+        elif isinstance(audio_file, WavPack):
+            discovered_fields = self._discover_apev2_fields(audio_file)
+        elif isinstance(audio_file, WAVE):
+            if hasattr(audio_file, 'tags') and audio_file.tags:
+                discovered_fields = self._discover_id3_fields(audio_file.tags)
+        
+        return discovered_fields
+    
+    def read_all(self, filepath: str, with_art: bool = False) -> Dict[str, Any]:
+        """
+        Everything the app reads from a file's tags, with the file opened once. For
+        operations over many files, where three or four opens per file add up.
+        
+        Returns:
+            {
+              'format': format type ('mp3', 'flac', 'ogg', 'mp4', 'asf', 'wavpack', 'wav'),
+              'standard': {field: list of values} for the standard fields the file
+                  contains, as read_existing_metadata() reports them (an empty field
+                  kept with the one-space placeholder has the list []),
+              'fields': the other fields, as discover_all_metadata() reports them,
+              'art': base64 image data or None (only with with_art; read as it is,
+                  damaged album art is not repaired here)
+            }
+        
+        Raises:
+            Exception: If the file cannot be read
+        """
+        audio_file, format_type = self.detect_format(filepath)
+        if audio_file is None:
+            raise Exception("Could not read file with Mutagen")
+        
+        standard = {}
+        for field, field_values in self._read_standard_values(audio_file, format_type).items():
+            text = join_values(field_values)
+            if text:
+                standard[field] = field_values if self._normalize_display_value(text) else []
+        
+        result = {
+            'format': format_type,
+            'standard': standard,
+            'fields': self._discover_fields(audio_file)
+        }
+        if with_art:
+            result['art'] = self._album_art_of(audio_file)
+        return result
     
     def _discover_id3_fields(self, tags) -> Dict[str, Dict[str, Any]]:
         """Discover all ID3 frames"""

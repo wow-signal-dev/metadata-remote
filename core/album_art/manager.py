@@ -127,12 +127,12 @@ def record_batch_album_art_history(folder_path, art_data, file_changes):
     Record batch album art changes in history
     
     Args:
-        folder_path: Path to the folder
-        art_data: Album art that was applied
+        folder_path: Path to the folder; None for a selection of files
+        art_data: Album art that was applied; empty if the album art was removed
         file_changes: List of tuples (filepath, old_art) from prepare_batch_album_art_change
     """
-    # Save the new album art to history's temporary storage
-    new_art_path = history.save_album_art(art_data)
+    # Save the new album art to history's temporary storage (none if the art was removed)
+    new_art_path = history.save_album_art(art_data) if art_data else ''
     
     # Create batch action
     action = create_batch_album_art_action(folder_path, art_data, file_changes)

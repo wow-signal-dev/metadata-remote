@@ -68,6 +68,11 @@ FORMAT_METADATA_CONFIG = {
     'no_embedded_art': ['wav', 'wv']  # WAV and WavPack don't support embedded art
 }
 
+# Limits for operations over many files. The single worker serves nothing else
+# while one of them runs.
+MAX_SELECTED_FILES = 5000      # files in one selection (summary or write request)
+MAX_RECURSIVE_FILES = 10000    # files listed for a folder together with its subfolders
+
 # History configuration
 MAX_HISTORY_ITEMS = 1000
 

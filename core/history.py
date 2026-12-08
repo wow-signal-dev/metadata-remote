@@ -75,6 +75,16 @@ class HistoryAction:
     new_values: Dict[str, Any]  # Map of filepath to new value
     description: str
     is_undone: bool = False
+    # For an action over several files: the name the field has in each file, where
+    # that differs between tag families (TXXX:MOOD, MOOD, WM/MOOD). Map of filepath
+    # to field name; a file not in it uses `field`.
+    file_fields: Optional[Dict[str, str]] = None
+    
+    def field_for(self, filepath: str) -> Optional[str]:
+        """The name of the action's field in one of its files"""
+        if self.file_fields and filepath in self.file_fields:
+            return self.file_fields[filepath]
+        return self.field
     
     def to_dict(self):
         """Convert to dictionary for JSON serialization"""
@@ -260,6 +270,10 @@ class EditingHistory:
                         updated_new_values[filepath] = value
                 action.new_values = updated_new_values
                 
+                # Update file_fields keys (not values)
+                if action.file_fields and old_path in action.file_fields:
+                    action.file_fields[new_path] = action.file_fields.pop(old_path)
+                
         logger.info(f"Updated file references from {old_path} to {new_path} in history")
 
 # =====================================
@@ -326,10 +340,20 @@ def create_delete_field_action(filepath: str, field: str, old_value) -> HistoryA
         description=description
     )
 
-def create_batch_metadata_action(folder_path: str, field: str, value, file_changes: List[Tuple[str, Any, Any]]) -> HistoryAction:
-    """Create a history action for batch metadata changes"""
+def files_phrase(count: int, folder_path: Optional[str]) -> str:
+    """
+    "3 files in "Album"" for an action on a folder; "3 selected files" for an action
+    on a selection of files (folder_path None).
+    """
+    if folder_path is None:
+        return f"{count} selected files"
     folder_name = os.path.basename(folder_path) or "root"
-    description = f"Changed {field} to \"{display_value(value)}\" for {len(file_changes)} files in \"{folder_name}\""
+    return f"{count} files in \"{folder_name}\""
+
+def create_batch_metadata_action(folder_path: Optional[str], field: str, value, file_changes: List[Tuple[str, Any, Any]],
+                                 file_fields: Optional[Dict[str, str]] = None) -> HistoryAction:
+    """Create a history action for batch metadata changes (folder_path None: a selection of files)"""
+    description = f"Changed {field} to \"{display_value(value)}\" for {files_phrase(len(file_changes), folder_path)}"
     
     old_values = {}
     new_values = {}
@@ -348,7 +372,8 @@ def create_batch_metadata_action(folder_path: str, field: str, value, file_chang
         field=field,
         old_values=old_values,
         new_values=new_values,
-        description=description
+        description=description,
+        file_fields=file_fields
     )
 
 def create_album_art_action(filepath: str, old_art: Optional[str], new_art: Optional[str], is_delete: bool = False) -> HistoryAction:
@@ -376,10 +401,15 @@ def create_album_art_action(filepath: str, old_art: Optional[str], new_art: Opti
         description=description
     )
 
-def create_batch_album_art_action(folder_path: str, art_data: str, file_changes: List[Tuple[str, Optional[str]]]) -> HistoryAction:
-    """Create a history action for batch album art changes"""
-    folder_name = os.path.basename(folder_path) or "root"
-    description = f"Applied album art to {len(file_changes)} files in \"{folder_name}\""
+def create_batch_album_art_action(folder_path: Optional[str], art_data: Optional[str], file_changes: List[Tuple[str, Optional[str]]]) -> HistoryAction:
+    """
+    Create a history action for batch album art changes (folder_path None: a selection
+    of files; art_data empty: the album art was removed)
+    """
+    if art_data:
+        description = f"Applied album art to {files_phrase(len(file_changes), folder_path)}"
+    else:
+        description = f"Removed album art from {files_phrase(len(file_changes), folder_path)}"
     
     new_art_path = ''
     
@@ -425,9 +455,10 @@ def create_field_creation_action(filepath: str, field_name: str, field_value) ->
         description=description
     )
 
-def create_batch_field_creation_action(filepaths: List[str], field_name: str, field_values: Dict[str, Any]) -> HistoryAction:
-    """Create a history action for batch field creation"""
-    description = f"Created field '{field_name}' in {len(filepaths)} files"
+def create_batch_field_creation_action(filepaths: List[str], field_name: str, field_values: Dict[str, Any],
+                                       file_fields: Optional[Dict[str, str]] = None, selection: bool = False) -> HistoryAction:
+    """Create a history action for batch field creation (selection: in a selection of files, not a folder)"""
+    description = f"Created field '{field_name}' in {len(filepaths)} {'selected files' if selection else 'files'}"
     
     return HistoryAction(
         id=str(uuid.uuid4()),
@@ -437,14 +468,15 @@ def create_batch_field_creation_action(filepaths: List[str], field_name: str, fi
         field=field_name,
         old_values={fp: None for fp in filepaths},  # Fields didn't exist
         new_values=field_values,
-        description=description
+        description=description,
+        file_fields=file_fields
     )
 
-def create_batch_delete_field_action(folder_path: str, field_id: str, 
-                                   file_changes: List[Tuple[str, Any]]) -> HistoryAction:
-    """Create history action for batch field deletion"""
-    folder_name = os.path.basename(folder_path) or "root"
-    description = f"Deleted field '{field_id}' from {len(file_changes)} files in \"{folder_name}\""
+def create_batch_delete_field_action(folder_path: Optional[str], field_id: str, 
+                                   file_changes: List[Tuple[str, Any]],
+                                   file_fields: Optional[Dict[str, str]] = None) -> HistoryAction:
+    """Create history action for batch field deletion (folder_path None: a selection of files)"""
+    description = f"Deleted field '{field_id}' from {files_phrase(len(file_changes), folder_path)}"
     
     old_values = {}
     files = []
@@ -461,7 +493,8 @@ def create_batch_delete_field_action(folder_path: str, field_id: str,
         field=field_id,
         old_values=old_values,
         new_values={filepath: None for filepath in files},
-        description=description
+        description=description,
+        file_fields=file_fields
     )
 
 # Global history instance
