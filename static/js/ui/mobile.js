@@ -362,18 +362,28 @@
         },
 
         /**
-         * Mirror the file count of the files pane header in the tab bar
+         * The tab bar shows the file count of the files pane header on the "Files"
+         * tab and, with several files selected, their number on the "Metadata" tab:
+         * the list and the pane that edits the selection are never on screen together.
          */
         setupFilesCount() {
             const source = document.getElementById('file-count');
             const target = document.getElementById('mobile-files-count');
+            const selectedTarget = document.getElementById('mobile-selected-count');
             if (!source || !target) return;
 
             const update = () => {
-                const text = source.textContent.trim();
-                target.textContent = /^\(\d+\)$/.test(text) && (State.currentPath !== '' || State.rootHasAudio) ? text : '';
+                // "(8)"; with a selection "(3 of 8)" in this layout, "(8, 3 selected)" in the wide one
+                const total = /^\((?:\d+ of )?(\d+)[,)]/.exec(source.textContent.trim());
+                target.textContent = total && (State.currentPath !== '' || State.rootHasAudio)
+                    ? `(${Number(total[1]).toLocaleString('en-US')})` : '';
+                if (selectedTarget) {
+                    const selected = State.selectedFiles.length;
+                    selectedTarget.textContent = selected > 1 ? `(${selected.toLocaleString('en-US')})` : '';
+                }
             };
             new MutationObserver(update).observe(source, { childList: true, characterData: true, subtree: true });
+            document.addEventListener('mdrm:selection-changed', update);
             update();
         },
 

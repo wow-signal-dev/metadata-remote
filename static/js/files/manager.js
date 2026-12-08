@@ -152,6 +152,15 @@
                 });
             }
             
+            // Select all: shown by the CSS in the phone layout while select mode is on
+            const selectAllBtn = document.getElementById('files-select-all-btn');
+            if (selectAllBtn) {
+                selectAllBtn.addEventListener('click', () => {
+                    this.selectAllFromButton();
+                    State.focusedPane = 'files';
+                });
+            }
+            
             // Include subfolders: list the files of every folder beneath the selected one too.
             // One switch with a button in the folders header and one in the files header:
             // it changes what choosing a folder lists, and on a phone only one pane is on screen.
@@ -601,9 +610,16 @@
             
             const count = document.getElementById('file-count');
             if (count && rows.length > 0) {
-                count.textContent = selection.length > 1
-                    ? `(${rows.length}, ${selection.length} selected)`
-                    : `(${rows.length})`;
+                // The header of the phone layout has no room for the long form
+                const Mobile = window.MetadataRemote.UI && window.MetadataRemote.UI.Mobile;
+                const short = !!Mobile && Mobile.isMobileLayout();
+                if (selection.length < 2) {
+                    count.textContent = `(${rows.length})`;
+                } else if (short) {
+                    count.textContent = `(${selection.length} of ${rows.length})`;
+                } else {
+                    count.textContent = `(${rows.length}, ${selection.length} selected)`;
+                }
             }
             
             if (changed) {
@@ -660,6 +676,18 @@
             this.setSelection(this.fileRows().map(row => row.dataset.filepath));
             if (anchor && State.selectedFiles.includes(anchor)) {
                 State.selectionAnchor = anchor;
+            }
+        },
+        
+        /**
+         * The "Select all" button of the files header (phone layout, select mode):
+         * what Ctrl+A does with a keyboard.
+         */
+        selectAllFromButton() {
+            this.selectAll();
+            // A list of one file that was not open yet: nobody else would show it
+            if (State.selectedFiles.length === 1 && !State.selectionShown && State.currentFile !== State.selectedFiles[0]) {
+                this.showFocusedFile();
             }
         },
         
@@ -772,6 +800,8 @@
             document.getElementById('metadata-section').style.display = 'block';
             
             // Show loading indicator
+            this.setLoadingText('Loading metadata...');
+            document.getElementById('metadata-content-wrapper').classList.remove('selection-refused');
             document.getElementById('metadata-loading-indicator').style.display = 'flex';
             document.getElementById('metadata-content-wrapper').style.display = 'none';
 
@@ -1023,11 +1053,16 @@
                 window.MetadataRemote.Metadata.TransitionController.stopAllMonitoring();
             }
             
-            document.getElementById('current-filename').textContent = `${paths.length} files`;
+            const wrapper = document.getElementById('metadata-content-wrapper');
+            const count = paths.length.toLocaleString('en-US');
+            document.getElementById('current-filename').textContent = `${count} files`;
             document.getElementById('no-file-message').style.display = 'none';
             document.getElementById('metadata-section').style.display = 'block';
+            // Reading many files for the first time takes a while: say what is going on
+            this.setLoadingText(`Reading ${count} files…`);
             document.getElementById('metadata-loading-indicator').style.display = 'flex';
-            document.getElementById('metadata-content-wrapper').style.display = 'none';
+            wrapper.style.display = 'none';
+            wrapper.classList.remove('selection-refused');
             
             window.MetadataRemote.UI.ButtonStatus.clearAllButtonStatuses();
             this.cancelFilenameEdit();
@@ -1038,6 +1073,26 @@
             State.pendingAlbumArt = null;
             
             UIUtils.setFormEnabled(false);
+            
+            // More files than the server takes in one selection: the page refuses, without
+            // asking. The pane shows the reason and nothing else, and no summary is kept,
+            // so nothing can be written (see Editor.targetFiles).
+            if (paths.length > State.maxSelectedFiles) {
+                const empty = { standard_fields: {}, existing_standard_fields: {}, all_fields: {} };
+                State.originalMetadata = {};
+                State.metadata = empty;
+                Editor.renderMetadataFields(empty);
+                Editor.showSelectionNotice(null, `${count} files are selected. At most ${State.maxSelectedFiles.toLocaleString('en-US')} files can be changed at once: select fewer files.`);
+                if (AlbumArt) {
+                    AlbumArt.hideArtUrlInput(false);
+                    AlbumArt.showSelectionArt(null);
+                }
+                wrapper.classList.add('selection-refused');
+                document.getElementById('metadata-loading-indicator').style.display = 'none';
+                wrapper.style.display = '';
+                UIUtils.setFormEnabled(true);
+                return;
+            }
             
             let failure = null;
             try {
@@ -1085,6 +1140,15 @@
             if (failure) {
                 UIUtils.showStatus(failure.message || 'Error loading metadata', 'error');
             }
+        },
+        
+        /**
+         * The text beside the spinner while the metadata pane is being read
+         * @param {string} text
+         */
+        setLoadingText(text) {
+            const label = document.querySelector('#metadata-loading-indicator .loading-text');
+            if (label) label.textContent = text;
         },
         
         /**

@@ -30,7 +30,7 @@
     <link rel="icon" type="image/x-icon" href="{{ url_for('static', filename='favicon.ico') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 </head>
-<body data-mobile-pane="folders">
+<body data-mobile-pane="folders" data-max-selected-files="{{ max_selected_files }}">
     <div class="header">
         <div class="theme-toggle-wrapper">
             <label class="theme-toggle" for="theme-switch" title="Toggle theme (Alt+T)" aria-label="Theme toggle" aria-keyshortcuts="Alt+T">
@@ -91,6 +91,10 @@
                 <div class="icon-controls">
                     <button class="control-icon" id="files-select-btn" title="Select several files" aria-label="Select several files" aria-pressed="false" tabindex="0">
                         ☑️
+                    </button>
+                    <!-- Phone layout only, and only in select mode: what Ctrl+A does with a keyboard -->
+                    <button class="control-icon" id="files-select-all-btn" title="Select all files" aria-label="Select all files" tabindex="0">
+                        All
                     </button>
                     <button class="control-icon subfolders-btn" id="files-subfolders-btn" title="Include subfolders" aria-label="Include subfolders" aria-pressed="false" tabindex="0">
                         🗂️
@@ -311,7 +315,7 @@
         </button>
         <button type="button" class="mobile-nav-btn" data-pane="metadata">
             <span class="mobile-nav-icon" aria-hidden="true">✏️</span>
-            <span class="mobile-nav-label">Metadata</span>
+            <span class="mobile-nav-label">Metadata <span class="mobile-nav-count" id="mobile-selected-count"></span></span>
         </button>
     </nav>
 

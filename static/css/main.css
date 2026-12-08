@@ -941,6 +941,24 @@ input:autofill {
     opacity: 1;
 }
 
+/* "Select all" stands in for Ctrl+A where there is no keyboard: the phone layout
+   shows it while select mode is on (see the phone section) */
+#files-select-all-btn {
+    display: none;
+    padding: 3px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--text-secondary);
+    opacity: 1;
+}
+
+/* A selection the page refuses (more files than the server takes): the pane shows
+   the reason and nothing that could be typed into or pressed */
+#metadata-content-wrapper.selection-refused > :not(#selection-notice) {
+    display: none !important;
+}
+
 /* Sort controls specific styling */
 .sort-controls {
     display: flex;
@@ -4412,6 +4430,10 @@ label,
         margin-left: 0;
     }
 
+    #files-select-all-btn {
+        font-size: 14px;
+    }
+
     .file-check {
         width: 22px;
         height: 22px;
@@ -4720,6 +4742,27 @@ label,
     .pane-header {
         padding-left: 1rem;
         padding-right: 1rem;
+    }
+
+    .files.select-mode #files-select-all-btn {
+        display: flex;
+    }
+
+    /* The title and its count stay on one line beside the icons */
+    .pane-header > span:first-child {
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .pane-header .icon-controls {
+        flex-shrink: 0;
+    }
+
+    /* "(3 of 8)": the header writes its words with capitals, the count does not */
+    .pane-header .file-count {
+        text-transform: none;
     }
 
     .tree-item-content > span:last-child,

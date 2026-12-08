@@ -516,7 +516,8 @@
                 }
             } catch (err) {
                 console.error('Error clearing history:', err);
-                showStatusCallback('Error clearing history', 'error');
+                // The server's reason, when it gave one
+                showStatusCallback(err.message || 'Error clearing history', 'error');
             }
             
             button.disabled = false;

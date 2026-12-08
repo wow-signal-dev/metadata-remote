@@ -145,7 +145,7 @@ window.MetadataRemote.API = {
         });
     },
     
-    // Operations on a selection of files (at most 5,000 paths per request)
+    // Operations on a selection of files (the server takes at most State.maxSelectedFiles paths per request)
     
     // What the selected files have in common: per field whether it is the same in all
     // of them, and the state of their album art. Nothing is written.

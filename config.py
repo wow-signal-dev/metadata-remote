@@ -69,9 +69,12 @@ FORMAT_METADATA_CONFIG = {
 }
 
 # Limits for operations over many files. The single worker serves nothing else
-# while one of them runs.
-MAX_SELECTED_FILES = 5000      # files in one selection (summary or write request)
-MAX_RECURSIVE_FILES = 10000    # files listed for a folder together with its subfolders
+# while one of them runs, and Gunicorn stops a request after 120 s.
+# MAX_SELECTED_FILES: files in one selection (summary or write request). Reading the
+# tags and album art of files for the first time took about 33 ms a file on a real
+# library on a hard disk (2,000 files: 65 s), so 1,000 leaves room for slower disks.
+MAX_SELECTED_FILES = 1000
+MAX_RECURSIVE_FILES = 10000   # files listed for a folder together with its subfolders
 
 # History configuration
 MAX_HISTORY_ITEMS = 1000
