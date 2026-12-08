@@ -20,8 +20,10 @@ Handles detection and repair of corrupted album artwork
 """
 import os
 import base64
+import hashlib
 import logging
 import mutagen
+from collections import OrderedDict
 from PIL import Image
 from io import BytesIO
 
@@ -29,11 +31,36 @@ from config import logger, FORMAT_METADATA_CONFIG
 from core.file_utils import get_file_format
 from core.metadata.mutagen_handler import mutagen_handler
 
+# Results of _validate_image_data() by the SHA-1 of the image, newest last. The check
+# decodes the whole picture (about 12 ms for a 300 KB cover) and runs before every tag
+# write; the files of an album share one cover, and a file is often written several
+# times, so most checks are of bytes that were checked before.
+_validation_results = OrderedDict()
+_VALIDATION_RESULTS_KEPT = 4096
+
 def _validate_image_data(image_bytes):
     """
     Validate image data more thoroughly, including checking for trailing garbage.
-    Returns True if corrupted, False if valid.
+    Returns True if corrupted, False if valid. The result for the same bytes is
+    remembered (see _validation_results).
     """
+    try:
+        key = hashlib.sha1(image_bytes).digest()
+    except TypeError:
+        return _check_image_data(image_bytes)
+    
+    if key in _validation_results:
+        _validation_results.move_to_end(key)
+        return _validation_results[key]
+    
+    corrupted = _check_image_data(image_bytes)
+    _validation_results[key] = corrupted
+    if len(_validation_results) > _VALIDATION_RESULTS_KEPT:
+        _validation_results.popitem(last=False)
+    return corrupted
+
+def _check_image_data(image_bytes):
+    """The check behind _validate_image_data(): True if corrupted, False if valid."""
     try:
         # First try basic PIL validation
         img = Image.open(BytesIO(image_bytes))
