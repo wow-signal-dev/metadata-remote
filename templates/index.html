@@ -352,6 +352,14 @@
                             <span class="help-description">Rename file</span>
                             <span class="help-keys"><span class="help-key">Tap</span> its name</span>
                         </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Select several files</span>
+                            <span class="help-keys"><span class="help-key">☑️</span> then <span class="help-key">Tap</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Select all files (phones)</span>
+                            <span class="help-keys"><span class="help-key">☑️</span> then <span class="help-key">All</span></span>
+                        </div>
                     </div>
                 </div>
 
@@ -380,7 +388,7 @@
                         </div>
                     </div>
                 </div>
-                
+
                 <div class="help-section">
                     <h3 class="help-section-title">Editing</h3>
                     <div class="help-shortcut-list">
@@ -410,17 +418,7 @@
                         </div>
                     </div>
                 </div>
-                
-                <div class="help-section">
-                    <h3 class="help-section-title">Sorting</h3>
-                    <div class="help-shortcut-list">
-                        <div class="help-shortcut-item">
-                            <span class="help-description">Reverse sort</span>
-                            <span class="help-keys"><span class="help-key">Ctrl</span><span class="help-key-plus">+</span><span class="help-key">Shift</span><span class="help-key-plus">+</span><span class="help-key">S</span></span>
-                        </div>
-                    </div>
-                </div>
-                
+
                 <div class="help-section">
                     <h3 class="help-section-title">General</h3>
                     <div class="help-shortcut-list">
@@ -434,7 +432,73 @@
                         </div>
                     </div>
                 </div>
-                
+
+                <div class="help-section">
+                    <h3 class="help-section-title">Selecting Files</h3>
+                    <div class="help-shortcut-list">
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Add or remove a file</span>
+                            <span class="help-keys"><span class="help-key">Ctrl</span> / <span class="help-key">⌘</span><span class="help-key-plus">+</span><span class="help-key">Click</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Select a range</span>
+                            <span class="help-keys"><span class="help-key">Shift</span><span class="help-key-plus">+</span><span class="help-key">Click</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Extend the range</span>
+                            <span class="help-keys"><span class="help-key">Shift</span><span class="help-key-plus">+</span><span class="help-key">↑</span><span class="help-key">↓</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Select all files shown</span>
+                            <span class="help-keys"><span class="help-key">Ctrl</span> / <span class="help-key">⌘</span><span class="help-key-plus">+</span><span class="help-key">A</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Back to one file</span>
+                            <span class="help-keys"><span class="help-key">Esc</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Tick files one by one</span>
+                            <span class="help-keys"><span class="help-key">☑️</span> in Files</span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">List subfolders' files too</span>
+                            <span class="help-keys"><span class="help-key">🗂️</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Save to the selection</span>
+                            <span class="help-keys"><span class="help-key">Apply to N files</span></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="help-section">
+                    <h3 class="help-section-title">Limits</h3>
+                    <div class="help-shortcut-list">
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Files in one selection</span>
+                            <span class="help-keys">{{ "{:,}".format(max_selected_files) }}</span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Files listed with subfolders</span>
+                            <span class="help-keys">{{ "{:,}".format(max_recursive_files) }}</span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Album art for several files</span>
+                            <span class="help-keys">{{ "%g"|format(max_art_bytes / 1073741824) }} GB of files at once</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="help-section">
+                    <h3 class="help-section-title">Sorting</h3>
+                    <div class="help-shortcut-list">
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Reverse sort</span>
+                            <span class="help-keys"><span class="help-key">Ctrl</span><span class="help-key-plus">+</span><span class="help-key">Shift</span><span class="help-key-plus">+</span><span class="help-key">S</span></span>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="help-section">
                     <h3 class="help-section-title">Renaming</h3>
                     <div class="help-shortcut-list">

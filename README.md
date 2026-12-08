@@ -1,4 +1,4 @@
-# <img src="screenshots/mdrm-icon-for-light-bg.svg" alt="Alt Text" width="25" height="21"> Metadata Remote (mdrm) v1.3.1
+# <img src="screenshots/mdrm-icon-for-light-bg.svg" alt="Alt Text" width="25" height="21"> Metadata Remote (mdrm) v1.4.0
 
 Web-based audio metadata editor for headless servers.
 
@@ -35,7 +35,8 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 ### Complete Metadata Control
 - **Full field access** - View and edit ALL text metadata fields, organized into Standard and Extended categories
 - **Field management** - Create new custom fields or delete existing ones, with full undo/redo support
-- **Bulk operations** - Apply any changes to individual files or entire folders with one click
+- **Bulk operations** - Apply any changes to individual files, a selection of files or entire folders with one click
+- **Multi-selection** - Select several files with Ctrl/Cmd-click, Shift-click, the keyboard or checkboxes, see what they have in common, and edit them together
 - **Several values per tag** - Two artists or three genres are stored as separate values, in the way each format defines; type them separated by `;`
 - **Long-form editor** - Automatically-appearing dedicated editor for lyrics and metadata content over 100 characters
 
@@ -49,18 +50,21 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 - **In-browser playback** - Stream files directly in the UI
 - **Direct editing** - Rename files and folders without leaving the interface
 - **Library-wide folder search** - Type in the Folders filter to find any folder at any depth, without opening its parents first
+- **Subfolder listing** - Switch on "Include subfolders" to list a folder's files together with those of every folder beneath it
 - **Format support** - MP3, FLAC, OGG, OPUS, M4A, M4B, WMA, WAV, and WavPack
-- **Album art control** - Upload, preview, delete, and bulk apply artwork with automatic corruption repair
+- **Album art control** - Upload or fetch from a web address, preview, delete, and bulk apply artwork with automatic corruption repair
 - **Editing history** - Full undo/redo for up to 1000 operations, including bulk changes
 
 ### Keyboard-First Design
 - **Complete keyboard control** - Every feature accessible without a mouse
 - **Efficient navigation** - Arrow keys, Tab switching, Enter to play/edit, Escape to save
+- **Keyboard selection** - Shift+Arrow to select a range of files, Ctrl/Cmd+A to select all
 - **Smart shortcuts** - Double-tap Enter to rename folders, single Enter to edit fields
 
 ### Phone and Tablet Friendly
 - **Single-pane phone layout** - Folders, Files and Metadata one at a time, with a bottom tab bar and Back-button navigation
 - **Touch gestures** - Tap to open and edit, long-press a folder to rename it
+- **Select mode** - Tick files with a tap to edit several at once
 - **Finger-sized controls** - Larger buttons and rows on touch screens, with delete buttons always visible
 
 ### Modern, Lightweight Architecture
@@ -97,13 +101,15 @@ Real-time search filtering • Resizable workspace panels • History tracking t
 - **Esc** Cancel edits / Close dialogs
 - **Double Enter** Rename folders
 - **Shift+Delete** Delete metadata fields
+- **Shift+↑↓** Select a range of files
+- **Ctrl+A / Cmd+A** Select all files shown
 - **Alt+T** Toggle theme
 - **?** Show help
 
 **Editing Workflow**
 1. Navigate to any metadata field and press Enter to edit
 2. Make your changes, then Enter to save or Esc to cancel
-3. Navigate to "File" or "Folder" buttons to save changes to one file or all files in the folder
+3. Navigate to "File" or "Folder" buttons to save changes to one file or all files in the folder (with several files selected: "Apply to N files")
 
 All functionality is keyboard accessible - mouse optional. See the in-app help guide (?) for complete keyboard shortcuts.
 
@@ -117,6 +123,8 @@ On screens up to 768px wide the three panes are shown one at a time:
 - **Back button / swipe back** steps up one pane (Metadata → Files → Folders)
 - **Tap a field** to edit it; the Apply to File / Folder buttons appear below the field
 - **Long-press a folder** to rename it; tap the filename in the Metadata pane to rename a file
+- **Select several files**: tap ☑️ in the Files header, then tap the files to tick them; **All** (shown next to it) ticks every file in the list. The list stays on screen while you tick; the Metadata tab shows the number of selected files and leads to them
+- **Include subfolders** (🗂️) is in the header of both the Folders and the Files pane; with it on, a tap on a folder goes to the Files pane whenever there is a file to list
 
 Tablets and other wide touch screens keep the three-pane layout, with larger controls and dividers that can be dragged by touch.
 
@@ -124,7 +132,38 @@ Tablets and other wide touch screens keep the three-pane layout, with larger con
 - **Folders filter**: Click the filter icon in the Folders pane and type part of a name. Every folder in the library whose name contains the text is shown under its parent folders, however deep it is; parents shown only as the way to a match are dimmed. Clear the text to get the tree back as it was.
 - **Files filter**: Click the filter icon in the Files pane to narrow the files of the open folder by name.
 - **Sorting**: Folders can be sorted by name, date modified or size; files also by type.
+- **Include subfolders**: Click 🗂️ in the header of the Folders or Files pane to list every audio file beneath the selected folder, with each file's subfolder shown on its row. The switch is off whenever the page is loaded, so a large library is never read through unasked. At most 10,000 files are listed; choose a folder further down to see the rest. A folder that holds only subfolders offers a "Show files in subfolders" button in its empty list.
 - **Top-level files**: Audio files placed directly in the mounted music directory, outside any folder, are listed under **Top-level files** at the top of the Folders pane.
+
+### Selecting Several Files
+Select several files in the Files pane to see what they have in common and to change them together. A selection lives in the list that is shown (with "Include subfolders" on, that can span many folders); choosing another folder starts again without a selection.
+
+| To | Mouse or touch | Keyboard |
+|----|----------------|----------|
+| Add a file to the selection, or take it away | Ctrl-click (Cmd-click on a Mac) | |
+| Select a range | Shift-click | Shift+↑ / Shift+↓ |
+| Select every file shown | **All** (phone layout, in select mode) | Ctrl+A / Cmd+A |
+| Go back to one file | Click a file (with select mode off) | Esc |
+| Tick files one by one | ☑️ in the Files header (select mode): every row gets a checkbox, and a click or tap ticks it | |
+
+With two or more files selected, the Metadata pane shows the selection instead of one file:
+
+- **Shared values**: A field that holds the same value in every selected file shows that value. A field that differs between the files, or that only some of them have, is empty and reads **(multiple values)**.
+- **Editing**: Type into a field and press "Apply to N files": the value replaces that field in every selected file. "Save changes to N files" writes all the fields you edited. A field left at "(multiple values)" is not changed.
+- **Fields and album art**: "Add new metadata field", deleting a field and the album art buttons (Upload, From URL, Delete) act on all selected files too. To empty a field in every file, delete the field.
+- **Mixed formats**: Standard fields and custom fields can be edited across formats. A field that exists in one tag format only (for example an ID3 frame such as Publisher) can be edited when every selected file uses that format; otherwise it is shown read-only with a note.
+- **Not for a selection**: Renaming and metadata suggestions work on one file at a time.
+- **Filter and sort**: Sorting keeps the selection. A filter takes the files it hides out of the selection, so nothing you cannot see is ever changed.
+- **Undo**: Every change to a selection is one entry in the editing history (one per field for "Save changes") and can be undone there.
+- **Files that cannot be written**: The other files are still changed; the button shows a warning that names a failed file and the reason.
+
+**Limits**
+
+| Limit | Why |
+|-------|-----|
+| 1,000 files in one selection | The server reads every selected file before it shows the selection, and one request must finish within two minutes. On hard disks a first read of 1,000 files with album art can take the better part of a minute. You can select more files, but the Metadata pane then asks you to select fewer. |
+| 10,000 files in a list with subfolders | Keeps the list quick to load and to draw. The list says when it was cut off. |
+| 2 GB of files for one album art change (selection or folder) | Changing album art rewrites nearly the whole of every file, which is slow on hard disks. Above the limit the album art buttons are switched off for the selection and say why; the fields can still be edited. For a larger album, change the art in two or more parts. |
 
 ### Smart Metadata Inference
 Suggestions appear in the metadata pane when one of these fields is empty: Title, Artist, Album, Album Artist, Year, Genre, Track #, Disc # or Composer.
@@ -147,28 +186,35 @@ A tag can hold several values: two artists, three genres. They are shown in one 
 - **Which are not**: Title, album, year, track and disc numbers are always one value. So is free text such as a comment or lyrics, where a `;` is punctuation.
 - **Other fields that already hold several values** (written by another program): the values stay separate when you edit them, and you can change, join or remove them, but a `;` you type does not add a value.
 - **A name that contains `;`**: A single value such as `Rock; Pop` written by another program is left alone until you edit that field; after an edit it is stored as two values.
+- **Names joined with `/`**: Some older MP3 tags (ID3v2.3) hold several artists as one text, `Miles Davis/John Coltrane`. This is shown as one value and is not split, because a `/` can be part of a name (AC/DC). Retype it with `;` to store separate values.
 - **Other programs**: Players and taggers that read only the first value of a tag (ffmpeg does, for MP3, M4A, WMA, WAV and WavPack) show the first value only.
+- **Several files**: With several files selected, a field counts as the same only when the files hold exactly the same values in the same order.
 
 ### Editing History
 - **Bottom panel**: Click to expand the editing history view
 - **Timeline view**: See all changes in chronological order
 - **Undo/Redo**: Revert or reapply any change in any order (up to 1000 changes)
 - **Filename tracking**: Undo/redo works even after renaming files - filename changes don't break metadata edit history
-- **Batch tracking**: Even bulk operations can be undone
+- **Batch tracking**: Even bulk operations can be undone, whether they were applied to a folder or to a selection of files
 - **Clear history**: Remove all history when needed
 
 ### Bulk Operations
 - **Apply to File**: Save a single field to the current file
 - **Save all fields to file**: Save all metadata fields to a single file at once
-- **Apply to Folder**: Apply any field value to all files in the folder
-- **Album Art**: Upload once, apply to entire album folders
-- **Smart workflow**: Navigate → Edit → Apply to folder
+- **Apply to Folder**: Apply any field value to all files in the folder of the open file
+- **Apply to N files**: With several files selected, apply a field value to exactly those files (see [Selecting Several Files](#selecting-several-files))
+- **Album Art**: Upload once, apply to entire album folders or to a selection
+- **Smart workflow**: Navigate → Edit → Apply to folder, or Select → Edit → Apply to N files
 
 ### Album Art Management
 - **Upload**: Click "Upload" to choose new art
+- **From URL**: Click "From URL", paste the web address of an image and press Enter or "Fetch". The server fetches the image and shows it; nothing is written until you apply it. JPEG, PNG, GIF and WebP images up to 10 MB are accepted, over `http` or `https`. Addresses on the local network (the server itself, `192.168.x.x`, `10.x.x.x` and the like) are refused, so the feature cannot be used to reach other devices on your network; download such an image and use "Upload" instead.
 - **Apply to file**: Save only the album art without other metadata
 - **Apply to folder**: Apply the same art to all files in the folder
+- **Several files**: With several files selected the pane shows their art if they all share one image, or "Multiple images"; "Apply to N files" and "Delete" then act on every selected file
 - **Delete**: Remove embedded album art
+- **Size limit**: One album art change to a folder or a selection takes at most 2 GB of files (see [Selecting Several Files](#selecting-several-files))
+- **Formats**: WAV and WavPack files cannot hold album art and are skipped
 - **Auto-repair**: Corrupted art is automatically detected and fixed
 
 ## Installation
@@ -314,6 +360,12 @@ Synology DSM creates an `@eaDir` folder inside each indexed folder. From 1.3.1 t
 ### Container Shows "unhealthy"
 The health check requests `http://127.0.0.1:8338/health` from inside the container. Compose files from before December 2026 used `localhost`, which resolves to IPv6 inside the container while the server listens on IPv4 only, so a working container was reported as unhealthy. Update the `healthcheck` URL in your `docker-compose.yml` to `127.0.0.1` and recreate the container.
 
+### "Addresses on the local network are not allowed"
+Album art "From URL" is fetched by the server, not by your browser, and only from public addresses. An image on your own network (a NAS share, another container, `localhost`) is refused by design, and there is no setting to allow it. Download the image and use "Upload". The container also needs internet access for this feature.
+
+### "At most 1,000 files can be changed at once" / Album Art Limit of 2 GB
+These limits keep one request within the server's two-minute time limit; see the table under [Selecting Several Files](#selecting-several-files). Select fewer files, or work through a large folder in parts.
+
 ### Inference Not Working
 - Suggestions appear only when you click an empty Title, Artist, Album, Album Artist, Year, Genre, Track #, Disc # or Composer field in the metadata pane, not in the "Add new metadata field" form (see [Smart Metadata Inference](#smart-metadata-inference))
 - "No suggestions available" means that neither the file's name and folder nor MusicBrainz gave a result
@@ -362,6 +414,7 @@ cd metadata-remote
 
 - [@gauravjot](https://github.com/gauravjot) - File filtering feature
 - [@JanJoh](https://github.com/JanJoh) - "Performer" as its own field, separate from Artist
+- [@tknoeny](https://github.com/tknoeny) - Album art from a URL
 - [@you](https://github.com/you) - Your contribution here!
 
 ## License

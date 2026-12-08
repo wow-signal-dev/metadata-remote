@@ -154,7 +154,7 @@ def sanitize_log_data(data):
 @app.route('/')
 def index():
     return render_template('index.html', version=VERSION, max_selected_files=MAX_SELECTED_FILES,
-                           max_art_bytes=MAX_ART_BYTES)
+                           max_recursive_files=MAX_RECURSIVE_FILES, max_art_bytes=MAX_ART_BYTES)
 
 @app.route('/health')
 def health_check():
