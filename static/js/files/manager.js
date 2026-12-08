@@ -609,7 +609,7 @@
             }
             
             const count = document.getElementById('file-count');
-            if (count && rows.length > 0) {
+            if (count) {
                 // The header of the phone layout has no room for the long form
                 const Mobile = window.MetadataRemote.UI && window.MetadataRemote.UI.Mobile;
                 const short = !!Mobile && Mobile.isMobileLayout();
