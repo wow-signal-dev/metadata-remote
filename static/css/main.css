@@ -1242,6 +1242,9 @@ input:autofill {
 #file-list li {
     padding: 0.5rem 1.25rem;
     cursor: pointer;
+    /* Shift-click and Ctrl-click select rows, not their text */
+    -webkit-user-select: none;
+    user-select: none;
     border-bottom: 1px solid rgba(255, 255, 255, 0.03);
     color: var(--text-secondary);
     position: relative;

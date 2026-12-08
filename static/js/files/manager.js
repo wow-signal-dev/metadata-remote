@@ -202,6 +202,12 @@
          * @param {string} folderPath - Path to the folder
          */
         async loadFiles(folderPath) {
+            // A selection belongs to one folder's list: another folder starts without one.
+            // A reload of the same folder (after a rename, a write, an undo) keeps it by path.
+            if (folderPath !== State.currentPath) {
+                State.selectedFiles = [];
+                State.selectionAnchor = null;
+            }
             State.currentPath = folderPath;
             document.getElementById('file-count').textContent = '(loading...)';
             
@@ -299,6 +305,7 @@
                 li.style.color = '#999';
                 li.style.cursor = 'default';
                 list.appendChild(li);
+                this.setSelection([]);
                 return;
             }
             
@@ -312,20 +319,30 @@
                 );
             }
             
-            // Update file count to show filtered count
-            document.getElementById('file-count').textContent = `(${filteredFiles.length})`;
-            
             // Apply sorting
             const sortedFiles = this.sortFiles(filteredFiles);
+            
+            // The selection lives in the list as shown: a file the filter has taken out of
+            // the list leaves the selection, so nothing that is not shown is ever written.
+            // Sorting changes the order only. With nothing selected, the open file is,
+            // if it is in the list.
+            const shown = new Set(sortedFiles.map(file => file.path));
+            let selection = State.selectedFiles.filter(path => shown.has(path));
+            if (selection.length === 0 && shown.has(State.currentFile)) {
+                selection = [State.currentFile];
+            }
+            const selected = new Set(selection);
             
             // Render each file
             sortedFiles.forEach(file => {
                 const li = document.createElement('li');
                 li.dataset.filepath = file.path;
                 
-                // The rows are new: keep the open file selected
-                if (file.path === State.currentFile) {
+                // The rows are new: keep the selection, and the open file as the focused row
+                if (selected.has(file.path)) {
                     li.classList.add('selected');
+                }
+                if (file.path === State.currentFile) {
                     State.selectedListItem = li;
                 }
                 
@@ -388,16 +405,176 @@
                 
                 li.onclick = (e) => {
                     if (!e.target.closest('.play-button')) {
-                        this.loadFile(file.path, li);
+                        this.handleRowClick(e, file.path, li);
+                    }
+                };
+                // Shift-click and Ctrl-click select rows, not the text between them
+                li.onmousedown = (e) => {
+                    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                        e.preventDefault();
                     }
                 };
                 list.appendChild(li);
             });
             
+            // Stored in the order shown; also updates the count in the header
+            this.setSelection(sortedFiles.map(file => file.path).filter(path => selected.has(path)));
+            
             // The rows are new: restore the playing state of the track that is playing
             AudioPlayer.syncPlayButtons();
         },
 
+        // =============================
+        // Selection of several files
+        // =============================
+        
+        /**
+         * The rows of the file list, in the order shown
+         * @returns {Array<HTMLElement>}
+         */
+        fileRows() {
+            return Array.from(document.querySelectorAll('#file-list li[data-filepath]'));
+        },
+        
+        /**
+         * Make the given files the selection. Files that are not in the list as shown are
+         * left out; the selection is kept in the order shown. Marks the rows, updates the
+         * count in the header and announces the change ('mdrm:selection-changed').
+         * @param {Array<string>} paths - Paths of the files to select
+         */
+        setSelection(paths) {
+            const wanted = new Set(paths);
+            const rows = this.fileRows();
+            const selection = [];
+            rows.forEach(row => {
+                const isSelected = wanted.has(row.dataset.filepath);
+                row.classList.toggle('selected', isSelected);
+                if (isSelected) selection.push(row.dataset.filepath);
+            });
+            
+            const changed = selection.length !== State.selectedFiles.length
+                || selection.some((path, i) => path !== State.selectedFiles[i]);
+            State.selectedFiles = selection;
+            if (State.selectionAnchor && !selection.includes(State.selectionAnchor)) {
+                State.selectionAnchor = null;
+            }
+            
+            const count = document.getElementById('file-count');
+            if (count && rows.length > 0) {
+                count.textContent = selection.length > 1
+                    ? `(${rows.length}, ${selection.length} selected)`
+                    : `(${rows.length})`;
+            }
+            
+            if (changed) {
+                document.dispatchEvent(new CustomEvent('mdrm:selection-changed', {
+                    detail: { paths: selection.slice() }
+                }));
+            }
+        },
+        
+        /**
+         * Select one file only. A range started later is measured from it.
+         * @param {string} path - Path of the file
+         */
+        selectOnly(path) {
+            this.setSelection([path]);
+            State.selectionAnchor = path;
+        },
+        
+        /**
+         * Called when a row gets the focus. A row outside the selection becomes the
+         * selection; a row inside it leaves the selection as it is.
+         * @param {string} path - Path of the row's file
+         */
+        selectionFollowsFocus(path) {
+            if (path && !State.selectedFiles.includes(path)) {
+                this.selectOnly(path);
+            }
+        },
+        
+        /**
+         * Select every row from the anchor to the given file, in the order shown, in
+         * place of the present selection. Without an anchor in the list, the range
+         * starts at the focused file.
+         * @param {string} path - Path of the file the range ends at
+         */
+        selectRangeTo(path) {
+            const paths = this.fileRows().map(row => row.dataset.filepath);
+            let anchor = State.selectionAnchor;
+            if (!anchor || !paths.includes(anchor)) {
+                anchor = paths.includes(State.currentFile) ? State.currentFile : path;
+            }
+            const from = paths.indexOf(anchor);
+            const to = paths.indexOf(path);
+            if (to === -1) return;
+            this.setSelection(paths.slice(Math.min(from, to), Math.max(from, to) + 1));
+            State.selectionAnchor = anchor;
+        },
+        
+        /**
+         * Select every file in the list as shown. The focused file stays the focused one.
+         */
+        selectAll() {
+            const anchor = State.selectionAnchor;
+            this.setSelection(this.fileRows().map(row => row.dataset.filepath));
+            if (anchor && State.selectedFiles.includes(anchor)) {
+                State.selectionAnchor = anchor;
+            }
+        },
+        
+        /**
+         * Reduce a selection of several files to the focused file.
+         * @returns {boolean} Whether there was anything to reduce
+         */
+        collapseSelection() {
+            if (State.selectedFiles.length < 2) return false;
+            const keep = State.selectedFiles.includes(State.currentFile) ? State.currentFile : State.selectedFiles[0];
+            this.selectOnly(keep);
+            return true;
+        },
+        
+        /**
+         * A click on a file row. Plain: that file alone, as always. Ctrl or Cmd: the row
+         * joins or leaves the selection. Shift: the range from the anchor to the row.
+         * The clicked row becomes the focused file and its metadata is loaded.
+         * @param {MouseEvent} e - The click
+         * @param {string} path - Path of the row's file
+         * @param {HTMLElement} li - The row
+         */
+        handleRowClick(e, path, li) {
+            if (e.shiftKey) {
+                this.selectRangeTo(path);
+            } else if (e.ctrlKey || e.metaKey) {
+                if (!State.selectedFiles.includes(path)) {
+                    this.setSelection(State.selectedFiles.concat(path));
+                    State.selectionAnchor = path;
+                } else if (State.selectedFiles.length > 1) {
+                    this.setSelection(State.selectedFiles.filter(selectedPath => selectedPath !== path));
+                    State.selectionAnchor = null;
+                    if (path !== State.currentFile) {
+                        // The focused file is still selected: nothing else changes
+                        return;
+                    }
+                    // The focused file left the selection: the focus goes to the nearest
+                    // selected row above it, or else the first one below
+                    const paths = this.fileRows().map(row => row.dataset.filepath);
+                    const position = paths.indexOf(path);
+                    const above = State.selectedFiles.filter(selectedPath => paths.indexOf(selectedPath) < position);
+                    const next = above.length ? above[above.length - 1] : State.selectedFiles[0];
+                    const row = this.fileRows().find(candidate => candidate.dataset.filepath === next);
+                    if (row) this.loadFile(next, row);
+                    return;
+                } else {
+                    // The only selected file stays selected
+                    return;
+                }
+            } else {
+                this.selectOnly(path);
+            }
+            this.loadFile(path, li);
+        },
+        
         /**
          * Load metadata for a specific file
          * @param {string} filepath - Path to the file
@@ -641,6 +818,10 @@
                     // The server may have changed the name (it appends the extension
                     // when it was left out), so take the final name from its answer
                     const finalName = result.newPath.split('/').pop();
+                    // The selection is kept by path: it follows the new name
+                    const oldPath = State.currentFile;
+                    State.selectedFiles = State.selectedFiles.map(path => path === oldPath ? result.newPath : path);
+                    if (State.selectionAnchor === oldPath) State.selectionAnchor = result.newPath;
                     State.currentFile = result.newPath;
                     State.originalFilename = finalName;
                     document.getElementById('current-filename').textContent = finalName;

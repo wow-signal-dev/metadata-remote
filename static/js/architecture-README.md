@@ -2,7 +2,7 @@
 
 ## Overview
 
-Metadata Remote's JavaScript code has a modular architecture. It consists of 26 specialized modules coordinated by a central application controller (`app.js`), providing clean separation of concerns and maintainability. There is no build step and no framework: each module is a plain script loaded by `templates/index.html`.
+Metadata Remote's JavaScript code has a modular architecture. It consists of 25 specialized modules coordinated by a central application controller (`app.js`), providing clean separation of concerns and maintainability. There is no build step and no framework: each module is a plain script loaded by `templates/index.html`.
 
 ## Architecture Diagram
 
@@ -30,7 +30,6 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 26 
 │ • state.js       │              │ • button-status  │
 │ • api.js         │              │ • utilities      │
 └──────────────────┘              │ • pane-resize    │
-                                  │ • filter-sort    │
                                   │ • theme-toggle   │
                                   │ • mobile         │
                                   └──────────────────┘
@@ -59,33 +58,32 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 26 
 1. **state.js** - Centralized state management for the entire application
 2. **api.js** - HTTP communication layer for all backend interactions
 
-### UI Components (6 modules)
+### UI Components (5 modules)
 3. **ui/button-status.js** - Button state transitions and visual feedback
 4. **ui/utilities.js** - General UI helpers and formatting utilities
 5. **ui/pane-resize.js** - Resizable panels and history panel (pointer events: mouse, touch and pen)
-6. **ui/filter-sort.js** - Icon-based filter and sort controls of the folders and files panes
-7. **ui/theme-toggle.js** - Dark/light theme switching, remembered in `localStorage`
-8. **ui/mobile.js** - Single-pane phone layout (tab bar, drill-down, Back navigation) and touch support
+6. **ui/theme-toggle.js** - Dark/light theme switching, remembered in `localStorage`
+7. **ui/mobile.js** - Single-pane phone layout (tab bar, drill-down, Back navigation) and touch support
 
 ### Feature Modules (18 modules)
-9. **audio/player.js** - Audio playback controls and streaming
-10. **navigation/tree.js** - Folder tree structure, sorting, filtering and folder renaming
-11. **navigation/keyboard-utils.js** - Reusable keyboard handling, scrolling and event utilities
-12. **navigation/focus-manager.js** - Focus state, indicators, history and visibility
-13. **navigation/state-machine.js** - Navigation states and transitions
-14. **navigation/router.js** - Routes keyboard events to handlers by key, state, context and target
-15. **navigation/contexts/pane-navigation.js** - Navigation between the folders, files and metadata panes
-16. **navigation/contexts/header-navigation.js** - Placeholder for header navigation (the logic lives in `keyboard.js`)
-17. **navigation/contexts/list-navigation.js** - Arrow key navigation within the folder and file lists
-18. **navigation/contexts/form-navigation.js** - Keyboard navigation within the metadata form
-19. **navigation/keyboard.js** - Keyboard shortcuts, route registration and click-to-edit handling
-20. **files/manager.js** - File listing, filtering, selection, metadata loading and filename editing
-21. **metadata/editor.js** - Core metadata editing operations
-22. **metadata/album-art.js** - Album art upload and management
-23. **metadata/inference.js** - Intelligent metadata suggestions
-24. **metadata/transition-controller.js** - Automatic switching between inline and modal editing by character count
-25. **metadata/field-edit-modal.js** - Modal editor for oversized metadata fields
-26. **history/manager.js** - Undo/redo functionality
+8. **audio/player.js** - Audio playback controls and streaming
+9. **navigation/tree.js** - Folder tree structure, sorting, filtering and folder renaming
+10. **navigation/keyboard-utils.js** - Reusable keyboard handling, scrolling and event utilities
+11. **navigation/focus-manager.js** - Focus state, indicators, history and visibility
+12. **navigation/state-machine.js** - Navigation states and transitions
+13. **navigation/router.js** - Routes keyboard events to handlers by key, state, context and target
+14. **navigation/contexts/pane-navigation.js** - Navigation between the folders, files and metadata panes
+15. **navigation/contexts/header-navigation.js** - Placeholder for header navigation (the logic lives in `keyboard.js`)
+16. **navigation/contexts/list-navigation.js** - Arrow key navigation within the folder and file lists
+17. **navigation/contexts/form-navigation.js** - Keyboard navigation within the metadata form
+18. **navigation/keyboard.js** - Keyboard shortcuts, route registration and click-to-edit handling
+19. **files/manager.js** - File listing, filtering, selection of one or several files, metadata loading and filename editing
+20. **metadata/editor.js** - Core metadata editing operations
+21. **metadata/album-art.js** - Album art upload and management
+22. **metadata/inference.js** - Intelligent metadata suggestions
+23. **metadata/transition-controller.js** - Automatic switching between inline and modal editing by character count
+24. **metadata/field-edit-modal.js** - Modal editor for oversized metadata fields
+25. **history/manager.js** - Undo/redo functionality
 
 Scripts are loaded in this order: core, UI, audio, navigation (tree, utilities, contexts, keyboard), files, metadata, history, then `app.js`.
 
@@ -154,7 +152,6 @@ Where a module only needs to announce something, it dispatches a custom DOM even
 - **button-status.js**: Animated button state feedback (processing, success, error)
 - **utilities.js**: Format detection, status messages, form management
 - **pane-resize.js**: Draggable dividers for resizing panels and the history panel
-- **filter-sort.js**: Filter inputs and sort dropdowns in the pane headers
 - **theme-toggle.js**: Theme switch, `data-theme` attribute, logo swap, Alt+T shortcut
 - **mobile.js**: Owns `body[data-mobile-pane]` (the pane shown on screens up to 768px wide), the bottom tab bar, drill-down taps, browser Back navigation, long-press folder rename, first-tap field editing and on-screen keyboard awareness. The layout itself is CSS (`static/css/main.css`, block "Mobile & touch optimization")
 
@@ -240,7 +237,6 @@ static/
 │   │   ├── button-status.js    # Button feedback
 │   │   ├── utilities.js        # UI helpers
 │   │   ├── pane-resize.js      # Panel resizing
-│   │   ├── filter-sort.js      # Filter and sort controls
 │   │   ├── theme-toggle.js     # Dark/light theme
 │   │   └── mobile.js           # Phone layout and touch support
 │   ├── navigation/

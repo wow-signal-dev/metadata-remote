@@ -521,27 +521,6 @@
             // Help shortcut - ? key (handled in app.js, so we skip it here)
             // The ? key is already handled by app.js showHelp function
             
-            // Filter shortcuts - / and Ctrl+F
-            Router.register(
-                { key: '/', state: '*' },
-                (event, context) => {
-                    // Don't activate if in input/textarea
-                    if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') {
-                        return;
-                    }
-                    const filterBtn = document.getElementById(`${State.focusedPane}-filter-btn`);
-                    if (filterBtn) filterBtn.click();
-                }
-            );
-            
-            Router.register(
-                { key: 'f', state: '*', modifiers: { ctrl: true } },
-                (event, context) => {
-                    const filterBtn = document.getElementById(`${State.focusedPane}-filter-btn`);
-                    if (filterBtn) filterBtn.click();
-                }
-            );
-            
             // SHIFT+DELETE for metadata field deletion
             Router.register(
                 { 

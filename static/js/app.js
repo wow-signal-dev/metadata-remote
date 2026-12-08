@@ -285,12 +285,18 @@ const AudioMetadataEditor = {
         }
     },
 
+    /**
+     * Give a file row the focus. Which rows are selected is kept in State.selectedFiles
+     * (see Files.Manager): a row outside the selection becomes the selection, a row
+     * inside a selection of several leaves it as it is.
+     */
     selectFileItem(item, isKeyboard = false) {
         if (State.selectedListItem) {
-            State.selectedListItem.classList.remove('selected', 'keyboard-focus');
+            State.selectedListItem.classList.remove('keyboard-focus');
         }
         
-        item.classList.add('selected', 'keyboard-focus');
+        FilesManager.selectionFollowsFocus(item.dataset.filepath);
+        item.classList.add('keyboard-focus');
         State.selectedListItem = item;
         State.focusedPane = 'files';
         

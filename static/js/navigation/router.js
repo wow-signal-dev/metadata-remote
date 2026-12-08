@@ -35,7 +35,10 @@ class KeyboardRouter {
      * @param {string} pattern.state - Navigation state to match (or '*' for any)
      * @param {string} pattern.context - Context to match (e.g., 'folders', 'files', '*')
      * @param {string} pattern.target - Target element to match (tag name, class, or '*')
-     * @param {Object} pattern.modifiers - Modifier keys to match {ctrl, shift, alt}
+     * @param {Object} pattern.modifiers - Modifier keys to match {ctrl, shift, alt, meta}.
+     *        A modifier that is left out matches pressed and not pressed alike.
+     *
+     * key, state, context and target match anything when left out, as with '*'.
      * @param {Function} handler - Handler function(event, routeContext)
      * @param {Object} options - Route options
      * @param {number} options.priority - Route priority (higher = checked first)
@@ -78,7 +81,8 @@ class KeyboardRouter {
         const modifierStr = [
             modifiers.ctrl ? 'ctrl' : '',
             modifiers.shift ? 'shift' : '',
-            modifiers.alt ? 'alt' : ''
+            modifiers.alt ? 'alt' : '',
+            modifiers.meta ? 'meta' : ''
         ].filter(Boolean).join('+') || 'none';
         
         return `${key}|${state}|${context}|${target}|${modifierStr}`;
@@ -92,7 +96,8 @@ class KeyboardRouter {
         const modifierStr = [
             event.ctrlKey ? 'ctrl' : '',
             event.shiftKey ? 'shift' : '',
-            event.altKey ? 'alt' : ''
+            event.altKey ? 'alt' : '',
+            event.metaKey ? 'meta' : ''
         ].filter(Boolean).join('+') || 'none';
         
         return `${key}|${state}|${context.pane}|${context.elementType}|${modifierStr}`;
@@ -153,7 +158,8 @@ class KeyboardRouter {
             hasModifier: {
                 ctrl: event.ctrlKey,
                 shift: event.shiftKey,
-                alt: event.altKey
+                alt: event.altKey,
+                meta: event.metaKey
             }
         };
         
@@ -187,18 +193,20 @@ class KeyboardRouter {
      * Check if event matches route pattern
      */
     matchesRoute(event, state, context, pattern) {
+        // A part of the pattern that is left out matches anything, like '*'
+        
         // Check key match
-        if (pattern.key !== '*' && pattern.key !== event.key) {
+        if (pattern.key !== undefined && pattern.key !== '*' && pattern.key !== event.key) {
             return false;
         }
 
         // Check state match
-        if (pattern.state !== '*' && pattern.state !== state) {
+        if (pattern.state !== undefined && pattern.state !== '*' && pattern.state !== state) {
             return false;
         }
 
         // Check context match
-        if (pattern.context !== '*') {
+        if (pattern.context !== undefined && pattern.context !== '*') {
             let contextMatches = false;
             
             if (typeof pattern.context === 'string') {
@@ -236,6 +244,9 @@ class KeyboardRouter {
                 return false;
             }
             if (pattern.modifiers.alt !== undefined && pattern.modifiers.alt !== event.altKey) {
+                return false;
+            }
+            if (pattern.modifiers.meta !== undefined && pattern.modifiers.meta !== event.metaKey) {
                 return false;
             }
         }

@@ -37,6 +37,11 @@ window.MetadataRemote.State = {
     originalMetadata: {},
     currentFiles: [],
     
+    // Selection of files in the files pane. currentFile stays the focused file: the one
+    // whose row has the focus and whose metadata was loaded last.
+    selectedFiles: [],       // Paths of the selected files, in the order the list shows them
+    selectionAnchor: null,   // Path a range (Shift-click, Shift+Arrow) is measured from
+    
     // Theme state
     currentTheme: 'dark',
     
@@ -125,6 +130,8 @@ window.MetadataRemote.State = {
         this.currentAlbumArt = null;
         this.pendingAlbumArt = null;
         this.originalMetadata = {};
+        this.selectedFiles = [];
+        this.selectionAnchor = null;
         this.currentlyPlayingFile = null;
         
         // Reset new filter/sort state

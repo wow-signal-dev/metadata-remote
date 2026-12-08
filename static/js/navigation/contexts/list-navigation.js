@@ -68,14 +68,55 @@
             // Arrow up/down
             ['ArrowUp', 'ArrowDown'].forEach(key => {
                 Router.register(
-                    { key, state: 'normal', context: { pane: ['folders', 'files'] } },
+                    { key, state: 'normal', context: { pane: ['folders', 'files'] }, modifiers: { shift: false } },
                     (event) => {
                         event.preventDefault();
                         this.handleArrowNavigation(event.key);
                     },
                     { priority: 70 }
                 );
+                
+                // With Shift: in the files pane the selection is extended to the next row;
+                // in the folders pane the key moves as without Shift
+                Router.register(
+                    { key, state: 'normal', context: { pane: ['folders', 'files'] }, modifiers: { shift: true } },
+                    (event) => {
+                        event.preventDefault();
+                        this.handleArrowNavigation(event.key, window.MetadataRemote.State.focusedPane === 'files');
+                    },
+                    { priority: 70 }
+                );
             });
+            
+            // Ctrl+A / Cmd+A: select every file in the list. Not while typing: there the
+            // keys select the text, so the browser's own behaviour is left alone.
+            ['a', 'A'].forEach(key => {
+                [{ ctrl: true, meta: false }, { ctrl: false, meta: true }].forEach(modifiers => {
+                    Router.register(
+                        { key, state: 'normal', context: 'files', modifiers: { ...modifiers, alt: false } },
+                        (event) => {
+                            const tag = event.target.tagName;
+                            if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+                            event.preventDefault();
+                            window.MetadataRemote.Files.Manager.selectAll();
+                        },
+                        { priority: 70, preventDefault: false }
+                    );
+                });
+            });
+            
+            // Escape: a selection of several files goes back to the focused file
+            Router.register(
+                { key: 'Escape', state: 'normal', context: 'files' },
+                (event) => {
+                    const tag = event.target.tagName;
+                    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+                    if (window.MetadataRemote.Files.Manager.collapseSelection()) {
+                        event.preventDefault();
+                    }
+                },
+                { priority: 70, preventDefault: false }
+            );
             
             // PageUp/PageDown
             ['PageUp', 'PageDown'].forEach(key => {
@@ -103,8 +144,9 @@
         /**
          * Handle arrow navigation with key repeat support
          * @param {string} key - 'ArrowUp' or 'ArrowDown'
+         * @param {boolean} extend - Extend the selection of files to the next row (Shift)
          */
-        handleArrowNavigation(key) {
+        handleArrowNavigation(key, extend = false) {
             // Add keyboard navigating class
             document.querySelector('.folders').classList.add('keyboard-navigating');
             document.querySelector('.files').classList.add('keyboard-navigating');
@@ -112,7 +154,7 @@
             // Use KeyRepeatHandler for custom repeat behavior
             if (keyRepeatHandler) {
                 keyRepeatHandler.start(key, () => {
-                    this.navigateWithArrows(key === 'ArrowUp' ? 'up' : 'down');
+                    this.navigateWithArrows(key === 'ArrowUp' ? 'up' : 'down', extend);
                 });
                 
                 // Update state for backward compatibility
@@ -121,7 +163,7 @@
                 window.MetadataRemote.State.isKeyRepeating = keyRepeatHandler.isRepeating;
             } else {
                 // Fallback if no key repeat handler
-                this.navigateWithArrows(key === 'ArrowUp' ? 'up' : 'down');
+                this.navigateWithArrows(key === 'ArrowUp' ? 'up' : 'down', extend);
             }
         },
         
@@ -147,12 +189,13 @@
         /**
          * Navigate with arrow keys
          * @param {string} direction - 'up' or 'down'
+         * @param {boolean} extend - Extend the selection of files to the next row
          */
-        navigateWithArrows(direction) {
+        navigateWithArrows(direction, extend = false) {
             if (window.MetadataRemote.State.focusedPane === 'folders') {
                 this.navigateFolders(direction);
             } else if (window.MetadataRemote.State.focusedPane === 'files') {
-                this.navigateFiles(direction);
+                this.navigateFiles(direction, extend);
             }
         },
 
@@ -223,8 +266,10 @@
         /**
          * Navigate files with arrow keys
          * @param {string} direction - 'up' or 'down'
+         * @param {boolean} extend - Extend the selection to the next row (Shift+Arrow);
+         *        otherwise the next row alone is selected
          */
-        navigateFiles(direction) {
+        navigateFiles(direction, extend = false) {
             const fileItems = Array.from(document.querySelectorAll('#file-list li:not([aria-hidden="true"])'))
                 .filter(item => item.dataset.filepath);
             if (fileItems.length === 0) {
@@ -238,6 +283,8 @@
             
             // Check if we're at the topmost item and trying to go up
             if (direction === 'up' && currentIndex === 0) {
+                // A selection being extended stops at the first row
+                if (extend) return;
                 // Transition to header navigation
                 const HeaderNav = window.MetadataRemote.Navigation.HeaderNavigation;
                 if (HeaderNav && HeaderNav.focusIcon) {
@@ -262,6 +309,12 @@
             }
             
             if (fileItems[newIndex]) {
+                const FilesManager = window.MetadataRemote.Files.Manager;
+                if (extend) {
+                    FilesManager.selectRangeTo(fileItems[newIndex].dataset.filepath);
+                } else {
+                    FilesManager.selectOnly(fileItems[newIndex].dataset.filepath);
+                }
                 callbacks.selectFileItem(fileItems[newIndex], true);
                 
                 // Always use immediate scrolling during arrow navigation for smooth performance
@@ -366,6 +419,8 @@
             }
             
             if (fileItems[newIndex] && newIndex !== currentIndex) {
+                // The row a page away alone is selected
+                window.MetadataRemote.Files.Manager.selectOnly(fileItems[newIndex].dataset.filepath);
                 callbacks.selectFileItem(fileItems[newIndex], true);
                 
                 // Scroll to the new item
