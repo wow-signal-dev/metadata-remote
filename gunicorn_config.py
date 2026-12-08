@@ -32,9 +32,9 @@ worker_connections = 1000
 timeout = 120  # 2 minutes for long batch operations
 keepalive = 5
 
-# Restart workers after this many requests, with some variability
-max_requests = 1000
-max_requests_jitter = 100
+# The worker is never restarted for its number of requests: the undo history lives in its memory
+max_requests = 0
+max_requests_jitter = 0
 
 # Logging
 accesslog = '-'  # Log to stdout
