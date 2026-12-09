@@ -849,7 +849,7 @@
                     }
                 }
             });
-            
+            this.renameKeptItems(oldPath, newPath);  // the entries themselves, not only the keys
             // Update DOM elements
             this.updateDOMPaths(oldPath, newPath);
             
@@ -1216,6 +1216,30 @@
             State.expandedFolders = new Set(Object.keys(tree).filter(path => path !== ''));
             this.rebuildTreeInPlace();
             return true;
+        },
+        
+        /**
+         * After a folder was renamed in the page: give its new name and path to its
+         * entry in the kept list of its parent, and the new paths to the entries of
+         * everything beneath it. The keys of State.treeData are moved by the caller;
+         * without this the entries kept the old paths, and a tree drawn from them
+         * (after a sort, or when a folder search ends) asked for folders that are gone.
+         * The folders that were expanded before a folder search are renamed as well.
+         * @param {string} oldPath - Original folder path
+         * @param {string} newPath - New folder path
+         */
+        renameKeptItems(oldPath, newPath) {
+            const moved = path => path === oldPath ? newPath
+                : path.startsWith(oldPath + '/') ? newPath + path.substring(oldPath.length) : null;
+            Object.values(State.treeData).forEach(items => items.forEach(item => {
+                const path = typeof item.path === 'string' ? moved(item.path) : null;
+                if (path === null) return;
+                if (item.path === oldPath) item.name = newPath.substring(newPath.lastIndexOf('/') + 1);
+                item.path = path;
+            }));
+            if (expandedBeforeSearch) {
+                expandedBeforeSearch = new Set([...expandedBeforeSearch].map(path => moved(path) || path));
+            }
         }
     };
     
