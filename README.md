@@ -4,7 +4,15 @@ Web-based audio metadata editor for headless servers.
 
 Edit audio file metadata through a browser interface, designed for servers without desktop environments.
 
-![Screenshot](screenshots/main-interface.png)
+![Metadata Remote on a desktop, dark theme](screenshots/desktop-dark.jpg)
+
+![Metadata Remote on a desktop, light theme](screenshots/desktop-light.jpg)
+
+<p align="center">
+  <img src="screenshots/mobile-dark.jpg" alt="Metadata Remote on a phone, dark theme" width="300">
+  &nbsp;&nbsp;
+  <img src="screenshots/mobile-light.jpg" alt="Metadata Remote on a phone, light theme" width="300">
+</p>
 
 ## Why?
 
