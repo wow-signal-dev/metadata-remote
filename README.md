@@ -55,8 +55,7 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 - **Edge case handling** - Specialized strategies for classical music, compilations, and live recordings
 
 ### Powerful File Management
-- **In-browser playback** - Stream files directly in the UI
-- **Playing bar** - Pause, move within the file and set the volume while you go on editing; playback continues when you open another file or folder
+- **In-browser playback** - Stream files directly in the UI; a playing bar lets you pause, move within the file and set the volume while you go on editing, and playback continues when you open another file or folder
 - **Direct editing** - Rename files and folders without leaving the interface
 - **Library-wide folder search** - Type in the Folders filter to find any folder at any depth, without opening its parents first
 - **Subfolder listing** - Switch on "Include subfolders" to list a folder's files together with those of every folder beneath it
