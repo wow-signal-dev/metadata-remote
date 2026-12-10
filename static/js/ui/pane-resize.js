@@ -78,7 +78,7 @@
             State.startWidths.metadata = (metadata.offsetWidth / containerWidth) * 100;
 
             document.getElementById(dividerId).classList.add('dragging');
-            document.body.style.userSelect = 'none';
+            document.body.style.userSelect = document.body.style.webkitUserSelect = 'none';   // WebKit obeys only the prefixed name
             document.body.style.cursor = 'col-resize';
 
             document.addEventListener('pointermove', this._onResizeMove);
@@ -129,7 +129,7 @@
                 document.getElementById(State.currentDivider).classList.remove('dragging');
             }
 
-            document.body.style.userSelect = '';
+            document.body.style.userSelect = document.body.style.webkitUserSelect = '';
             document.body.style.cursor = '';
 
             const container = document.querySelector('.container');
@@ -162,7 +162,7 @@
             State.startHistoryListWidth = (historyList.offsetWidth / historyContent.offsetWidth) * 100;
             
             document.getElementById('history-divider').classList.add('dragging');
-            document.body.style.userSelect = 'none';
+            document.body.style.userSelect = document.body.style.webkitUserSelect = 'none';   // WebKit obeys only the prefixed name
             document.body.style.cursor = 'col-resize';
             
             document.addEventListener('pointermove', this._onHistoryPaneMove);
@@ -201,7 +201,7 @@
             State.isResizingHistoryPane = false;
             
             document.getElementById('history-divider').classList.remove('dragging');
-            document.body.style.userSelect = '';
+            document.body.style.userSelect = document.body.style.webkitUserSelect = '';
             document.body.style.cursor = '';
             
             // Save the current width

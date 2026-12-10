@@ -361,6 +361,10 @@
                             <span class="help-description">Select all files (phones)</span>
                             <span class="help-keys"><span class="help-key">☑️</span> then <span class="help-key">All</span></span>
                         </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Move in the playing file</span>
+                            <span class="help-keys">Drag the bar's top line</span>
+                        </div>
                     </div>
                 </div>
 
@@ -386,6 +390,36 @@
                         <div class="help-shortcut-item">
                             <span class="help-description">Switch panes</span>
                             <span class="help-keys"><span class="help-key">Tab</span></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="help-section">
+                    <h3 class="help-section-title">Playing</h3>
+                    <div class="help-shortcut-list">
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Play / pause</span>
+                            <span class="help-keys"><span class="help-key">Space</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Back / forward 5 s</span>
+                            <span class="help-keys"><span class="help-key">←</span><span class="help-key">→</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Back / forward 30 s</span>
+                            <span class="help-keys"><span class="help-key">Shift</span><span class="help-key-plus">+</span><span class="help-key">←</span><span class="help-key">→</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">Into the playing bar</span>
+                            <span class="help-keys"><span class="help-key">↓</span> at the last file</span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">In the bar: volume, mute</span>
+                            <span class="help-keys"><span class="help-key">+</span><span class="help-key">-</span> <span class="help-key">M</span></span>
+                        </div>
+                        <div class="help-shortcut-item">
+                            <span class="help-description">In the bar: stop, leave</span>
+                            <span class="help-keys"><span class="help-key">Esc</span> <span class="help-key">↑</span></span>
                         </div>
                     </div>
                 </div>
@@ -578,6 +612,7 @@
 
     <!-- Audio modules -->
     <script src="{{ url_for('static', filename='js/audio/player.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/audio/playing-bar.js') }}"></script>
 
     <!-- Navigation modules -->
     <script src="{{ url_for('static', filename='js/navigation/tree.js') }}"></script>

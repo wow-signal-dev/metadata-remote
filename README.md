@@ -56,6 +56,7 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 
 ### Powerful File Management
 - **In-browser playback** - Stream files directly in the UI
+- **Playing bar** - Pause, move within the file and set the volume while you go on editing; playback continues when you open another file or folder
 - **Direct editing** - Rename files and folders without leaving the interface
 - **Library-wide folder search** - Type in the Folders filter to find any folder at any depth, without opening its parents first
 - **Subfolder listing** - Switch on "Include subfolders" to list a folder's files together with those of every folder beneath it
@@ -66,7 +67,7 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 
 ### Keyboard-First Design
 - **Complete keyboard control** - Every feature accessible without a mouse
-- **Efficient navigation** - Arrow keys, Tab switching, Enter to play/edit, Escape to save
+- **Efficient navigation** - Arrow keys, Tab switching, Enter to play/edit, Space to pause, Escape to save
 - **Keyboard selection** - Shift+Arrow to select a range of files, Ctrl/Cmd+A to select all
 - **Smart shortcuts** - Double-tap Enter to rename folders, single Enter to edit fields
 
@@ -74,6 +75,7 @@ Multi-architecture Docker images available for x86_64, ARM64, and ARMv7.
 - **Single-pane phone layout** - Folders, Files and Metadata one at a time, with a bottom tab bar and Back-button navigation
 - **Touch gestures** - Tap to open and edit, long-press a folder to rename it
 - **Select mode** - Tick files with a tap to edit several at once
+- **Playing bar above the tab bar** - Pause and move within the playing file from any pane
 - **Finger-sized controls** - Larger buttons and rows on touch screens, with delete buttons always visible
 
 ### Modern, Lightweight Architecture
@@ -107,6 +109,8 @@ Real-time search filtering • Resizable workspace panels • History tracking t
 - **PgUp/PgDn** Jump by pages
 - **Tab** Switch between panes
 - **Enter** Expand folders / Play files / Edit fields
+- **Space** Pause or resume the playing file
+- **←→** Move 5 seconds back or forward in the playing file (with Shift: 30 seconds)
 - **Esc** Cancel edits / Close dialogs
 - **Double Enter** Rename folders
 - **Shift+Delete** Delete metadata fields
@@ -135,8 +139,21 @@ On screens up to 768px wide the three panes are shown one at a time:
 - **Select several files**: tap ☑️ in the Files header, then tap the files to tick them; **All** (shown next to it) ticks every file in the list. The list stays on screen while you tick; the Metadata tab shows the number of selected files and leads to them
 - **Include subfolders** (🗂️) is in the header of both the Folders and the Files pane; with it on, a tap on a folder goes to the Files pane whenever there is a file to list
 - **Refresh** (🔄) is in the header of the Folders pane and reads the folders and the file list again; coming back to the browser from another app does the same by itself
+- **Playing bar**: while a file is playing or paused, a bar above the tab bar shows it in every pane, with play/pause, the times and ✕ to stop. Tap or drag the thin line along its top edge to move within the file. Use the phone's volume keys for the volume. The bar hides while the on-screen keyboard is open
 
 Tablets and other wide touch screens keep the three-pane layout, with larger controls and dividers that can be dragged by touch.
+
+### Playing Files
+
+Select a file and click the round button on its row, or press Enter, to play it. While a file is playing or paused, a **playing bar** is shown at the bottom of the Files pane (on a phone: above the tab bar):
+
+- **Play / pause**, the file name, the elapsed time and the length, and **✕** to stop and close the bar.
+- **Scrubber**: Click or drag it to move within the file.
+- **Volume** and **mute** (desktop and tablets). The volume is remembered in your browser.
+- **Playback continues** when you open another file, choose another folder, filter, sort, select files or edit and save tags, also the tags of the file that is playing. It stops when you press ✕, at the end of the file, when you start another file, or when the playing file is no longer in the library.
+- **Keyboard**, while the bar is shown and you are not typing in a field: **Space** pauses and resumes, **←** and **→** move 5 seconds (with **Shift** 30 seconds). **↓** on the last file of the list moves into the bar; there **+**, **-** and **M** set the volume and mute, **↑** goes back to the list and **Esc** stops. The media keys of your keyboard work where the browser supports them.
+- **One file at a time**: there is no playlist, and the next file does not start by itself.
+- **WavPack** is converted while it plays, so the position in a WavPack file cannot be changed. **WMA** cannot be played in browsers.
 
 ### Finding Folders and Files
 - **Folders filter**: Click the filter icon in the Folders pane and type part of a name. Every folder in the library whose name contains the text is shown under its parent folders, however deep it is; parents shown only as the way to a match are dimmed. Clear the text to get the tree back as it was.
@@ -331,7 +348,7 @@ Only what is mounted under `/music` is accessible. A symbolic link inside the li
 ### Backend
 - **Framework**: Python Flask
 - **Audio Processing**: [Mutagen](https://mutagen.readthedocs.io/) library for reading and writing metadata in all supported formats
-- **Playback**: Files are streamed directly; WavPack is converted to WAV on the fly with `wvunpack`
+- **Playback**: Files are streamed directly, in parts of at most 2 MB, so that a playing file does not keep the server from other requests; WavPack is converted to WAV on the fly with `wvunpack`
 - **Inference Engine**: Custom pattern recognition algorithm + MusicBrainz API
 - **History System**: In-memory with temporary file storage for album art
 

@@ -60,7 +60,7 @@ from core.history import (
 
 from core.inference import inference_engine
 from core.file_utils import (
-    validate_path, is_within_music_dir, is_hidden_name, fix_file_ownership, get_file_format, describe_error
+    validate_path, is_within_music_dir, is_hidden_name, fix_file_ownership, get_file_format, describe_error, limit_stream_range
 )
 from core.metadata.reader import read_metadata, get_format_limitations
 from core.metadata.writer import apply_metadata_to_file
@@ -179,10 +179,10 @@ def stream_audio(filepath):
         ext = os.path.splitext(file_path.lower())[1]
         mimetype = MIME_TYPES.get(ext, 'audio/mpeg')
         
-        # send_file answers Range requests itself (conditional=True): it returns 206
-        # for a satisfiable range, clamps the end to the file size, supports suffix
-        # ranges, and returns 416 for an unsatisfiable or malformed range.
-        # download_name sets an inline Content-Disposition.
+        # A long or open-ended range is cut to one part of 2 MB, so that a playing file
+        # does not hold the only worker (limit_stream_range). send_file then answers the
+        # range itself (conditional=True): 206, or 416 if it is malformed or unsatisfiable.
+        limit_stream_range(request.environ)
         return send_file(
             file_path,
             mimetype=mimetype,

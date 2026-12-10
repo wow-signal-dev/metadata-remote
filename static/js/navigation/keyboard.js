@@ -112,7 +112,7 @@
             // work there again. Capture phase: tree items stop their own clicks from bubbling.
             document.addEventListener('click', (e) => {
                 if (StateMachine.getState() !== StateMachine.States.FORM_EDIT) return;
-                if (!(e.target instanceof Element) || !e.target.closest('.folders, .files')) return;
+                if (!(e.target instanceof Element) || !e.target.closest('.folders, .files') || e.target.closest('#playing-bar')) return;
                 
                 document.querySelectorAll('.metadata input[type="text"][data-editing="true"]').forEach(field => {
                     field.dataset.editing = 'false';

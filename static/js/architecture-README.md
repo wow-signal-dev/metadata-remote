@@ -2,7 +2,7 @@
 
 ## Overview
 
-Metadata Remote's JavaScript code has a modular architecture. It consists of 26 specialized modules coordinated by a central application controller (`app.js`), providing clean separation of concerns and maintainability. There is no build step and no framework: each module is a plain script loaded by `templates/index.html`.
+Metadata Remote's JavaScript code has a modular architecture. It consists of 27 specialized modules coordinated by a central application controller (`app.js`), providing clean separation of concerns and maintainability. There is no build step and no framework: each module is a plain script loaded by `templates/index.html`.
 
 ## Architecture Diagram
 
@@ -66,7 +66,7 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 26 
 6. **ui/theme-toggle.js** - Dark/light theme switching, remembered in `localStorage`
 7. **ui/mobile.js** - Single-pane phone layout (tab bar, drill-down, Back navigation) and touch support
 
-### Feature Modules (19 modules)
+### Feature Modules (20 modules)
 8. **audio/player.js** - Audio playback controls and streaming
 9. **navigation/tree.js** - Folder tree structure, sorting, filtering and folder renaming; reads a folder's subfolders again whenever it is expanded and merges them into the rows on screen
 10. **navigation/keyboard-utils.js** - Reusable keyboard handling, scrolling and event utilities
@@ -85,6 +85,7 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 26 
 23. **metadata/transition-controller.js** - Automatic switching between inline and modal editing by character count
 24. **metadata/field-edit-modal.js** - Modal editor for oversized metadata fields
 25. **history/manager.js** - Undo/redo functionality
+27. **audio/playing-bar.js** - The playing bar (1.4.0): shown while a file is playing or paused, with play/pause, scrubber, times, volume and its keys; follows the audio element's events and initialises itself (loaded right after `player.js`; listed last because it was added last)
 26. **navigation/refresh.js** - Library refresh: reads the tree and the file list again when the tab or window comes back and when the refresh button is pressed (loaded right after `tree.js`; listed last so that the numbers above stay)
 
 Scripts are loaded in this order: core, UI, audio, navigation (tree, refresh, utilities, contexts, keyboard), files, metadata, history, then `app.js`.
@@ -236,7 +237,8 @@ static/
 │   ├── state.js            # State management
 │   ├── api.js              # API communication
 │   ├── audio/
-│   │   └── player.js       # Audio playback
+│   │   ├── player.js       # Audio playback
+│   │   └── playing-bar.js  # The playing bar (1.4.0)
 │   ├── ui/
 │   │   ├── button-status.js    # Button feedback
 │   │   ├── utilities.js        # UI helpers

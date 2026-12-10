@@ -4983,3 +4983,339 @@ label,
 #folders-refresh-btn.refreshing .refresh-icon {
     animation: spin 0.8s linear infinite;
 }
+
+/* ---- Playing bar (1.4.0) ---- */
+
+/* The row of the bar's file keeps its button in view while the file is paused */
+#file-list li .play-button.paused {
+    display: flex;
+    border-color: var(--accent-primary);
+}
+
+/* Three-pane layout: the last child of the Files pane. It takes its height from the
+   list above it and stands on the baseline of the editing history panel, with the
+   same background and top border. */
+.playing-bar {
+    flex-shrink: 0;
+    position: relative;
+    z-index: 5;
+    background: var(--bg-card);
+    border-top: 2px solid var(--border-color);
+    user-select: none;
+    -webkit-user-select: none;
+    container-type: inline-size;
+    container-name: playing-bar;
+}
+
+.playing-bar[hidden] {
+    display: none;
+}
+
+/* Two rows: play / pause, name, volume and close; elapsed time, scrubber and length */
+.playing-bar-inner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    grid-template-areas:
+        "toggle  name mute volume close"
+        "elapsed seek seek seek   duration";
+    align-items: center;
+    column-gap: 0.6rem;
+    row-gap: 0.3rem;
+    padding: 0.45rem 1.25rem 0.5rem;
+}
+
+.playing-bar button {
+    font: inherit;
+    color: var(--text-primary);
+}
+
+.playing-bar .play-button {
+    grid-area: toggle;
+    display: flex;
+    margin: 0;
+    padding: 0;
+    justify-self: start;
+}
+
+/* In a row the button cannot be pressed while its file loads; here it can (pause) */
+.playing-bar .play-button.loading {
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+.playing-bar .play-button:focus {
+    outline: none;
+}
+
+.playing-bar-name {
+    grid-area: name;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.85rem;
+    color: var(--text-primary);
+}
+
+.playing-bar-time {
+    font-family: monospace;
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.playing-bar-elapsed {
+    grid-area: elapsed;
+}
+
+.playing-bar-duration {
+    grid-area: duration;
+    justify-self: end;
+}
+
+.playing-bar-seek {
+    grid-area: seek;
+}
+
+.playing-bar-mute {
+    grid-area: mute;
+}
+
+.playing-bar-volume {
+    grid-area: volume;
+    width: 64px;
+}
+
+.playing-bar-close {
+    grid-area: close;
+    justify-self: end;
+}
+
+.playing-bar-icon {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+    opacity: 0.65;
+}
+
+.playing-bar-icon:hover {
+    opacity: 1;
+}
+
+.playing-bar-icon:focus {
+    outline: none;
+}
+
+/* Sliders (scrubber and volume): a rail with a fill in the accent colour, drawn over
+   a real range input that carries the role and the keyboard focus */
+.playing-bar-slider {
+    position: relative;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    touch-action: none;
+}
+
+.playing-bar-rail {
+    position: relative;
+    width: 100%;
+    height: 4px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+
+:root[data-theme="light"] .playing-bar-rail {
+    background: rgba(193, 165, 95, 0.35);
+}
+
+.playing-bar-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: calc(var(--fraction, 0) * 100%);
+    background: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-hover) 100%);
+}
+
+.playing-bar-thumb {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--fraction, 0) * 100%);
+    width: 12px;
+    height: 12px;
+    margin: -6px 0 0 -6px;
+    border-radius: 50%;
+    background: var(--accent-primary);
+    box-shadow: var(--shadow-sm);
+    opacity: 0;
+    pointer-events: none;
+}
+
+.playing-bar-slider:hover .playing-bar-thumb,
+.playing-bar-slider.dragging .playing-bar-thumb,
+.playing-bar-slider:focus-within .playing-bar-thumb {
+    opacity: 1;
+}
+
+.playing-bar-slider input {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* The keyboard is in the bar */
+.playing-bar-slider:focus-within .playing-bar-rail {
+    box-shadow: 0 0 0 2px var(--accent-glow);
+    outline: 1px solid var(--accent-primary);
+    outline-offset: 1px;
+    overflow: visible;
+}
+
+/* A file whose position cannot be changed (WavPack), or whose length is not known */
+.playing-bar-slider.disabled {
+    cursor: default;
+}
+
+.playing-bar-slider.disabled:not(:focus-within) .playing-bar-thumb {
+    opacity: 0;
+}
+
+.playing-bar-slider.disabled .playing-bar-rail {
+    opacity: 0.55;
+}
+
+.playing-bar-slider.no-length .playing-bar-rail {
+    background: repeating-linear-gradient(90deg, var(--border-light) 0 6px, transparent 6px 12px);
+}
+
+/* The Files pane near its narrowest (250px): the volume slider goes, the mute button stays */
+@container playing-bar (max-width: 340px) {
+    .playing-bar-inner {
+        padding-left: 0.75rem;
+        padding-right: 0.75rem;
+    }
+    .playing-bar-volume {
+        display: none;
+    }
+}
+
+/* A wide Files pane: one row */
+@container playing-bar (min-width: 620px) {
+    .playing-bar-inner {
+        grid-template-columns: auto minmax(7rem, 0.6fr) auto minmax(9rem, 1fr) auto auto auto auto;
+        grid-template-areas: "toggle name elapsed seek duration mute volume close";
+    }
+}
+
+/* Touch screens: finger-sized controls (the play button is 36px by the rule for rows) */
+@media (pointer: coarse) {
+    .playing-bar-icon {
+        width: 40px;
+        height: 40px;
+        font-size: 16px;
+        opacity: 1;
+    }
+    .playing-bar-slider {
+        height: 32px;
+    }
+    .playing-bar-thumb {
+        width: 16px;
+        height: 16px;
+        margin: -8px 0 0 -8px;
+        opacity: 1;
+    }
+    .playing-bar-time {
+        font-size: 12px;
+    }
+}
+
+@media (hover: none) {
+    .playing-bar-slider.disabled .playing-bar-thumb {
+        opacity: 0;
+    }
+}
+
+/* Single-pane layout: above the tab bar, outside the panes. One row about as high as
+   a tab; the scrubber is the bar's top edge, a thin line with a touch zone of 18px
+   that lies inside the bar. No volume control: a phone has its own buttons. */
+@media (max-width: 768px) {
+    .playing-bar {
+        border-top: none;
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+        z-index: 100;
+    }
+
+    .playing-bar-inner {
+        grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+        grid-template-areas:
+            "seek   seek seek    seek     seek"
+            "toggle name elapsed duration close";
+        column-gap: 0.5rem;
+        row-gap: 0;
+        padding: 0 0.75rem 2px;
+    }
+
+    .playing-bar-mute,
+    .playing-bar-volume {
+        display: none;
+    }
+
+    .playing-bar-seek {
+        height: 18px;
+        align-items: flex-start;
+        margin: 0 -0.75rem;
+    }
+
+    .playing-bar-close {
+        height: 36px;
+    }
+
+    .playing-bar-seek .playing-bar-rail {
+        height: 3px;
+        border-radius: 0;
+    }
+
+    .playing-bar-seek .playing-bar-thumb {
+        top: 1.5px;
+        width: 14px;
+        height: 14px;
+        margin: -7px 0 0 -7px;
+        opacity: 0;
+    }
+
+    .playing-bar-seek.dragging .playing-bar-thumb {
+        opacity: 1;
+    }
+
+    .playing-bar-duration:not(.unknown)::before {
+        content: '/ ';
+    }
+
+    /* The on-screen keyboard is up: the space goes to the form, as with the tab bar */
+    body.keyboard-open .playing-bar {
+        display: none;
+    }
+}
+
+/* WebKit obeys only the prefixed name: without it, a resize of the history panel selects text,
+   and the next press on a resize handle drags that text instead of resizing (1.4.0) */
+body.resizing-history {
+    -webkit-user-select: none;
+}

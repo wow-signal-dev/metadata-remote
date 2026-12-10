@@ -64,7 +64,7 @@ window.MetadataRemote.API = {
             throw error;
         }
         
-        return await response.json();
+        return this.written(options, await response.json());
     },
     
     // Tree and folder operations
@@ -249,5 +249,20 @@ window.MetadataRemote.API = {
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({ url: imageUrl })
         });
+    },
+    
+    /**
+     * Called with every successful answer. After a request that may have changed
+     * files (any method but GET) the event mdrm:library-written is dispatched; the
+     * audio player listens to it, to see whether the file it plays was written to.
+     * @param {Object} options - The fetch options of the request
+     * @param {Object} data - The answer
+     * @returns {Object} The answer, unchanged
+     */
+    written(options, data) {
+        if (options && options.method && options.method.toUpperCase() !== 'GET') {
+            document.dispatchEvent(new CustomEvent('mdrm:library-written'));
+        }
+        return data;
     }
 };

@@ -834,7 +834,7 @@
             if (State.currentFile && State.currentFile.startsWith(oldPath + '/')) {
                 State.currentFile = newPath + State.currentFile.substring(oldPath.length);
             }
-            
+            window.MetadataRemote.Audio.Player.pathChanged(oldPath, newPath, true);  // a playing file follows its folder
             // Update all child folder paths in tree data
             Object.keys(State.treeData).forEach(key => {
                 if (key.startsWith(oldPath + '/')) {

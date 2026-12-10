@@ -302,7 +302,7 @@
             State.filesListedOnce = true;
             document.getElementById('file-count').textContent = '(loading...)';
             
-            AudioPlayer.stopPlayback();
+            // Playback goes on when another folder is chosen (1.4.0, the playing bar)
             
             // A list with subfolders can take a while: an answer that arrives after
             // another list was asked for is dropped
@@ -754,8 +754,8 @@
             // Increment request ID to track this as the latest request
             const requestId = ++State.loadFileRequestId;
             
-            // Stop any current playback when selecting a different file
-            AudioPlayer.stopPlayback();
+            // Playback goes on when another file is opened (1.4.0): it is stopped from the
+            // playing bar, by starting another file, and when the playing file ends or is gone
             
             // Hide all inference suggestions
             const fields = ['title', 'artist', 'album', 'albumartist', 'date', 'genre', 'composer', 'track', 'disc'];
@@ -1203,7 +1203,7 @@
                     showButtonStatus(button, 'Renamed!', 'success', 800);
                     loadFilesCallback(State.currentPath);
                     loadHistoryCallback();
-                    
+                    AudioPlayer.pathChanged(oldPath, result.newPath, false);  // a playing file follows its new name
                     // Leave the edit row visible long enough for the status to be seen
                     setTimeout(() => {
                         // Another file may have been opened in the meantime

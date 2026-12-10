@@ -104,3 +104,35 @@ def get_file_format(filepath):
     use_uppercase = base_format in FORMAT_METADATA_CONFIG.get('uppercase', [])
     
     return output_format, use_uppercase, base_format
+
+# Largest part of a file that /stream/ sends in answer to one range request (1.4.0).
+# The app has one worker, and a response holds it until the browser has taken all of
+# it. A browser reads about a minute ahead of what it plays and then stops reading,
+# so the rest of a large file kept the worker for most of its playing time: every
+# other request waited, and after 120 s Gunicorn restarted the worker. A part of this
+# size is taken at once; the browser asks for the next one when it needs it.
+STREAM_PART_BYTES = 2 * 1024 * 1024
+
+def limit_stream_range(environ, part_bytes=STREAM_PART_BYTES):
+    """
+    Cut the Range header of a request to at most part_bytes, in the WSGI environ.
+
+    "bytes=N-" and "bytes=N-M" with more than part_bytes become "bytes=N-(N+part_bytes-1)";
+    the answer is then a 206 for that part, which HTTP allows for a longer range, and
+    the client asks for what follows. Left as they are: a request without a Range
+    header (it is answered with the whole file), a range that is short enough, a suffix
+    range ("bytes=-N"), several ranges and anything malformed (send_file answers those
+    as before, the last two with 416).
+    """
+    header = environ.get('HTTP_RANGE')
+    if not header:
+        return
+    unit, _, spec = header.partition('=')
+    if unit.strip().lower() != 'bytes' or ',' in spec:
+        return
+    first, dash, last = spec.strip().partition('-')
+    if not dash or not first.isdigit() or (last and not last.isdigit()):
+        return
+    start = int(first)
+    if not last or int(last) - start + 1 > part_bytes:
+        environ['HTTP_RANGE'] = f'bytes={start}-{start + part_bytes - 1}'
