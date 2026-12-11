@@ -470,6 +470,10 @@ cd metadata-remote
 # See CONTRIBUTING.md for local development setup
 ```
 
+## Author
+
+Created and maintained by Dr. William Nelson Leonard ([@wow-signal-dev](https://github.com/wow-signal-dev)).
+
 ## Contributors
 
 - [@gauravjot](https://github.com/gauravjot) - File filtering feature
