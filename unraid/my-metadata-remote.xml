@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<!-- Unraid Docker template for Metadata Remote. Contributed by @sigizito (issue #22). -->
+<Container version="2">
+  <Name>metadata-remote</Name>
+  <Repository>ghcr.io/wow-signal-dev/metadata-remote:latest</Repository>
+  <Registry>https://github.com/wow-signal-dev/metadata-remote/pkgs/container/metadata-remote</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/wow-signal-dev/metadata-remote/issues</Support>
+  <Project>https://github.com/wow-signal-dev/metadata-remote</Project>
+  <Overview>Web-based audio metadata editor for headless servers.
+
+Edit audio file metadata through a browser interface, designed for servers without desktop environments.</Overview>
+  <Category>MediaApp:Music Tools:Utilities</Category>
+  <WebUI>http://[IP]:[PORT:8338]/</WebUI>
+  <TemplateURL/>
+  <Icon>https://cdn.jsdelivr.net/gh/selfhst/icons/png/metadata-remote.png</Icon>
+  <ExtraParams/>
+  <PostArgs/>
+  <CPUset/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Web UI Port" Target="8338" Default="8338" Mode="tcp" Description="Port for the web interface." Type="Port" Display="always" Required="true" Mask="false">8338</Config>
+  <Config Name="Library" Target="/music" Default="" Mode="rw" Description="Your music folder, for example /mnt/user/music. Needs read/write access." Type="Path" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID that owns saved files. 99 is Unraid's 'nobody'." Type="Variable" Display="always" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID that owns saved files. 100 is Unraid's 'users'." Type="Variable" Display="always" Required="true" Mask="false">100</Config>
+  <Config Name="Show Hidden Files" Target="SHOW_HIDDEN_FILES" Default="false" Mode="" Description="Set to true to list files and folders whose names start with a dot." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+  <TailscaleStateDir/>
+</Container>

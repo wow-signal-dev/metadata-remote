@@ -305,11 +305,27 @@ docker run -d \
   ghcr.io/wow-signal-dev/metadata-remote:latest
 ```
 
+### Unraid
+
+Metadata Remote is not in Community Apps yet, but the repository has a template, [`unraid/my-metadata-remote.xml`](unraid/my-metadata-remote.xml), that you can install by hand:
+
+1. Open a terminal on the Unraid server and download the template into the folder for user templates:
+
+   ```bash
+   wget -O /boot/config/plugins/dockerMan/templates-user/my-metadata-remote.xml \
+     https://raw.githubusercontent.com/wow-signal-dev/metadata-remote/main/unraid/my-metadata-remote.xml
+   ```
+
+2. In the Unraid web interface go to **Docker** → **Add Container** and choose **metadata-remote** from the **Template** list.
+3. Set **Library** to your music folder (for example `/mnt/user/music`) and press **Apply**.
+
+The template sets `PUID=99` and `PGID=100` (`nobody:users`), the owner Unraid uses for files on its shares.
+
 ## Use Cases
 
 ### Headless Media Servers
 - **Jellyfin/Plex preparation**: Organize metadata before library imports
-- **NAS systems**: TrueNAS, Unraid, Synology - edit without desktop apps (Synology notes: [Synology NAS Installation](Synology%20NAS%20Installation.md))
+- **NAS systems**: TrueNAS, Unraid, Synology - edit without desktop apps (Unraid: [template](#unraid); Synology notes: [Synology NAS Installation](Synology%20NAS%20Installation.md))
 - **VPS music libraries**: Cloud servers with no GUI access  
 - **Raspberry Pi setups**: Lightweight enough for minimal hardware
 
@@ -449,6 +465,7 @@ cd metadata-remote
 - [@gauravjot](https://github.com/gauravjot) - File filtering feature
 - [@JanJoh](https://github.com/JanJoh) - "Performer" as its own field, separate from Artist
 - [@tknoeny](https://github.com/tknoeny) - Album art from a URL
+- [@sigizito](https://github.com/sigizito) - Unraid template
 - [@you](https://github.com/you) - Your contribution here!
 
 ## License
