@@ -5,8 +5,8 @@ Web-based audio metadata editor for headless servers.
 Edit audio file metadata through a browser interface, designed for servers without desktop environments.
 
 <p align="center">
-  &emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;<b>Metadata Remote on desktop</b>&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;<b>Metadata Remote on mobile</b><br>
-  <img src="screenshots/desktop-dark.jpg" alt="Metadata Remote on desktop, dark theme" width="520">&emsp;&emsp;&emsp;<img src="screenshots/mobile-dark.jpg" alt="Metadata Remote on mobile, dark theme" width="200">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/desktop-dark.on-dark.webp"><img src="screenshots/readme/desktop-dark.on-light.webp" alt="Metadata Remote on desktop, dark theme" width="520"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/mobile-dark.on-dark.webp"><img src="screenshots/readme/mobile-dark.on-light.webp" alt="Metadata Remote on mobile, dark theme" width="256"></picture>
 </p>
 
 <details>
@@ -14,15 +14,15 @@ Edit audio file metadata through a browser interface, designed for servers witho
 <br>
 
 <p align="center">
-  &emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;<b>Metadata Remote on desktop</b>&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;&emsp;<b>Metadata Remote on mobile</b><br>
-  <img src="screenshots/desktop-light.jpg" alt="Metadata Remote on desktop, light theme" width="520">&emsp;&emsp;&emsp;<img src="screenshots/mobile-light.jpg" alt="Metadata Remote on mobile, light theme" width="200">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/desktop-light.on-dark.webp"><img src="screenshots/readme/desktop-light.on-light.webp" alt="Metadata Remote on desktop, light theme" width="520"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/mobile-light.on-dark.webp"><img src="screenshots/readme/mobile-light.on-light.webp" alt="Metadata Remote on mobile, light theme" width="256"></picture>
 </p>
 
 </details>
 
 ## Why?
 
-Need to edit audio metadata on a headless server? Until now you had to either use complex CLI tools over SSH, download files to edit locally, or navigate heavyweight library managers like Beets that require database backends, import pipelines, and complex configuration. Metadata Remote _"just does one thing well"_ — spin up a Docker container, open a browser on any device, and edit your metadata. That's it.
+Need to edit audio metadata on a headless server? Until now you had to either use complex CLI tools over SSH, download files to edit locally, or navigate heavyweight library managers like Beets that require database backends, import pipelines, and complex configuration. Metadata Remote _"just does one thing well"_ — spin up a Docker container, open a browser on any device, and edit your metadata.
 
 ## Quick Start
 
