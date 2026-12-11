@@ -4,18 +4,32 @@ Web-based audio metadata editor for headless servers.
 
 Edit audio file metadata through a browser interface, designed for servers without desktop environments.
 
-<p align="center">
-  <img src="screenshots/desktop-dark.jpg" alt="Metadata Remote on a desktop, dark theme" width="70%">
-  <img src="screenshots/mobile-dark.jpg" alt="Metadata Remote on a phone, dark theme" width="27%">
-</p>
+<table>
+  <tr>
+    <th>Metadata Remote on desktop</th>
+    <th>Metadata Remote on mobile</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/desktop-dark.jpg" alt="Metadata Remote on desktop, dark theme" width="540"></td>
+    <td align="center"><img src="screenshots/mobile-dark.jpg" alt="Metadata Remote on mobile, dark theme" width="208"></td>
+  </tr>
+</table>
 
 <details>
 <summary>Light theme</summary>
 <br>
-<p align="center">
-  <img src="screenshots/desktop-light.jpg" alt="Metadata Remote on a desktop, light theme" width="70%">
-  <img src="screenshots/mobile-light.jpg" alt="Metadata Remote on a phone, light theme" width="27%">
-</p>
+
+<table>
+  <tr>
+    <th>Metadata Remote on desktop</th>
+    <th>Metadata Remote on mobile</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/desktop-light.jpg" alt="Metadata Remote on desktop, light theme" width="540"></td>
+    <td align="center"><img src="screenshots/mobile-light.jpg" alt="Metadata Remote on mobile, light theme" width="208"></td>
+  </tr>
+</table>
+
 </details>
 
 ## Why?
