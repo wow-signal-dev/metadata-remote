@@ -335,6 +335,7 @@
         <div class="help-attribution">
             <div class="help-copyright">© 2025 Dr. William Nelson Leonard</div>
             <a href="https://github.com/wow-signal-dev/metadata-remote" target="_blank" class="help-github-link">View on GitHub</a>
+            <button type="button" class="help-github-link help-whats-new" id="help-whats-new">What's new</button>
         </div>
         
         <div class="help-content">
@@ -560,6 +561,34 @@
         </div>
     </div>
 
+    <!-- What's New dialog (static/js/ui/whats-new.js)
+         Opens by itself once per browser when data-release ("major.minor") is newer than the
+         release that browser last saw, and from the "What's new" button in the help box.
+         For a release with changes worth telling: replace the title, the list and the link, and
+         set data-release. For a patch release leave all of it as it is, and nothing is shown. -->
+    <div class="help-overlay whats-new-overlay" id="whats-new-overlay" hidden></div>
+    <div class="help-box whats-new-box" id="whats-new-box" role="dialog" aria-modal="true" aria-labelledby="whats-new-title" data-release="1.4" hidden>
+        <button type="button" class="help-close" id="whats-new-close" aria-label="Close">✕</button>
+
+        <div class="help-app-name">
+            <h2 id="whats-new-title">What's new in v1.4</h2>
+        </div>
+
+        <ul class="whats-new-list">
+            <li><strong>Select several files.</strong> Ctrl-click, Shift-click or the ☑️ button in the Files header, then edit them all at once.</li>
+            <li><strong>Include subfolders.</strong> The 🗂️ button lists every file beneath a folder.</li>
+            <li><strong>Tags with several values.</strong> All values of a tag are shown, joined with <code>;</code>. Type <code>;</code> in fields such as Artist and Genre to store separate values.</li>
+            <li><strong>Playing bar.</strong> A file keeps playing while you work, with a scrubber and volume. Space pauses and resumes; ← and → move 5 seconds.</li>
+            <li><strong>Album art from a URL.</strong> The new "From URL" button fetches an image from a web address.</li>
+            <li><strong>Library changes show up by themselves.</strong> Files and folders changed outside Metadata Remote appear when you return to its tab or window, with no reload. The 🔄 button in the Folders header refreshes at once.</li>
+        </ul>
+
+        <div class="whats-new-actions">
+            <a href="https://github.com/wow-signal-dev/metadata-remote/releases/tag/v1.4.0" target="_blank" rel="noopener" class="help-github-link" id="whats-new-notes">Full release notes</a>
+            <button type="button" class="whats-new-ok" id="whats-new-ok">Got it</button>
+        </div>
+    </div>
+
     <!-- Field Edit Modal -->
     <div class="field-edit-overlay" id="field-edit-overlay" role="presentation"></div>
     <div class="field-edit-box" id="field-edit-box" role="dialog" aria-modal="true" aria-labelledby="field-edit-header">
@@ -609,6 +638,7 @@
     <script src="{{ url_for('static', filename='js/ui/pane-resize.js') }}"></script>
     <script src="{{ url_for('static', filename='js/ui/theme-toggle.js') }}"></script>
     <script src="{{ url_for('static', filename='js/ui/mobile.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ui/whats-new.js') }}"></script>
 
     <!-- Audio modules -->
     <script src="{{ url_for('static', filename='js/audio/player.js') }}"></script>

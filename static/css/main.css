@@ -3057,6 +3057,86 @@ button:disabled {
     border-color: var(--accent-primary);
 }
 
+/* The "What's new" button beside the GitHub link */
+.help-whats-new {
+    font-family: inherit;
+    cursor: pointer;
+}
+
+/* What's New dialog: the help box's frame, above everything else */
+.whats-new-overlay {
+    z-index: 1099;
+}
+
+.whats-new-box {
+    z-index: 1100;
+    max-width: 460px;
+}
+
+.whats-new-list {
+    list-style: none;
+    margin: 0;
+    padding: 0.35rem 1.25rem 0.25rem 1.25rem;
+}
+
+.whats-new-list li {
+    padding: 0.4rem 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.whats-new-list li:last-child {
+    border-bottom: none;
+}
+
+.whats-new-list strong {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.whats-new-list code {
+    font-family: inherit;
+    padding: 0 0.25rem;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-primary);
+}
+
+.whats-new-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.6rem 1.25rem 0.9rem 1.25rem;
+}
+
+.whats-new-ok {
+    padding: 0.4rem 1.1rem;
+    border: 1px solid var(--accent-primary);
+    border-radius: 8px;
+    background: var(--accent-primary);
+    color: white;
+    font-family: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.whats-new-ok:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+.whats-new-ok:focus-visible,
+.whats-new-box .help-close:focus-visible,
+.whats-new-box .help-github-link:focus-visible,
+.help-whats-new:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+}
+
 /* Scrollbar styling for help box */
 .help-box::-webkit-scrollbar {
     width: 8px;
@@ -3991,6 +4071,14 @@ button:disabled {
     color: #8b5a3c;
 }
 
+:root[data-theme="light"] .whats-new-list li {
+    border-bottom-color: rgba(193, 165, 95, 0.3);
+}
+
+:root[data-theme="light"] .whats-new-list code {
+    background: rgba(193, 165, 95, 0.3);
+}
+
 :root[data-theme="light"] .help-github-link:hover {
     background: rgba(208, 140, 96, 0.2);
     border-color: var(--accent-primary);
@@ -4494,6 +4582,10 @@ label,
 
     .help-close {
         min-width: 36px;
+        min-height: 36px;
+    }
+
+    .whats-new-ok {
         min-height: 36px;
     }
 

@@ -125,6 +125,10 @@ Real-time search filtering • Resizable workspace panels • History tracking t
 
 All functionality is keyboard accessible - mouse optional. See the in-app help guide (?) for complete keyboard shortcuts.
 
+### What's New
+
+After an update that brings new features, a short "What's new" dialog opens the first time you load the page, once per browser. Close it with "Got it", Esc or Enter. To read it again, open the help (?) and press "What's new". The text comes with the app; nothing is fetched from the internet.
+
 ### Phones and Touch Screens
 
 On screens up to 768px wide the three panes are shown one at a time:

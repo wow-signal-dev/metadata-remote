@@ -74,6 +74,11 @@ const AudioMetadataEditor = {
             window.MetadataRemote.UI.ThemeToggle.init();
         }
         this.setupHelpBox();
+
+        // What's New dialog: shows itself when this browser has not seen the release yet
+        if (window.MetadataRemote.UI.WhatsNew) {
+            window.MetadataRemote.UI.WhatsNew.init();
+        }
     },
     
     /**
@@ -195,6 +200,9 @@ const AudioMetadataEditor = {
                 }
             }
         };
+        
+        // The "What's new" button in the help box closes the help first
+        window.MetadataRemote.hideHelp = hideHelp;
         
         // Help button click
         helpButton.addEventListener('click', (e) => {

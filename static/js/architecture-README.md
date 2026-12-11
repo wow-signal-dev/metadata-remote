@@ -59,7 +59,7 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 27 
 1. **state.js** - Centralized state management for the entire application
 2. **api.js** - HTTP communication layer for all backend interactions
 
-### UI Components (5 modules)
+### UI Components (6 modules)
 3. **ui/button-status.js** - Button state transitions and visual feedback
 4. **ui/utilities.js** - General UI helpers and formatting utilities
 5. **ui/pane-resize.js** - Resizable panels and history panel (pointer events: mouse, touch and pen)
@@ -86,6 +86,7 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 27 
 24. **metadata/field-edit-modal.js** - Modal editor for oversized metadata fields
 25. **history/manager.js** - Undo/redo functionality
 27. **audio/playing-bar.js** - The playing bar (1.4.0): shown while a file is playing or paused, with play/pause, scrubber, times, volume and its keys; follows the audio element's events and initialises itself (loaded right after `player.js`; listed last because it was added last)
+28. **ui/whats-new.js** - The What's New dialog (1.4.0): opens once per browser when the release its text describes is newer than the one that browser last saw (kept in `localStorage`), and from the help box; started by `app.js` (loaded right after `mobile.js`; listed last because it was added last)
 26. **navigation/refresh.js** - Library refresh: reads the tree and the file list again when the tab or window comes back and when the refresh button is pressed (loaded right after `tree.js`; listed last so that the numbers above stay)
 
 Scripts are loaded in this order: core, UI, audio, navigation (tree, refresh, utilities, contexts, keyboard), files, metadata, history, then `app.js`.
@@ -157,6 +158,7 @@ Where a module only needs to announce something, it dispatches a custom DOM even
 - **utilities.js**: Format detection, status messages, form management
 - **pane-resize.js**: Draggable dividers for resizing panels and the history panel
 - **theme-toggle.js**: Theme switch, `data-theme` attribute, logo swap, Alt+T shortcut
+- **whats-new.js**: The What's New dialog. Its text is in `templates/index.html` (`#whats-new-box`) and the release it describes is that element's `data-release` ("major.minor"). On load the dialog opens when `localStorage` key `metadataRemote.whatsNewSeen` is missing or older than `data-release`; closing it stores `data-release`. A patch release leaves `data-release` alone, so nothing is shown. While it is open, a `keydown` listener on `window` (capture phase) keeps every key from the app's handlers. For a release with changes worth telling, replace the title, the list and the link in the template and set `data-release`
 - **mobile.js**: Owns `body[data-mobile-pane]` (the pane shown on screens up to 768px wide), the bottom tab bar, drill-down taps, browser Back navigation, long-press folder rename, first-tap field editing and on-screen keyboard awareness. The layout itself is CSS (`static/css/main.css`, block "Mobile & touch optimization")
 
 ### Navigation Modules
@@ -244,7 +246,8 @@ static/
 │   │   ├── utilities.js        # UI helpers
 │   │   ├── pane-resize.js      # Panel resizing
 │   │   ├── theme-toggle.js     # Dark/light theme
-│   │   └── mobile.js           # Phone layout and touch support
+│   │   ├── mobile.js           # Phone layout and touch support
+│   │   └── whats-new.js        # What's New dialog
 │   ├── navigation/
 │   │   ├── tree.js             # Tree navigation
 │   │   ├── refresh.js          # Library refresh
