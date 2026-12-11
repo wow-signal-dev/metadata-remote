@@ -2930,8 +2930,7 @@ button:disabled {
 
 .help-app-name {
     text-align: center;
-    padding: 0.5rem 1rem 0.4rem 1rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    padding: 0.5rem 1rem 0.15rem 1rem;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -3027,13 +3026,15 @@ button:disabled {
     margin: 0 0.1rem;
 }
 
-.help-footer {
+/* Copyright and GitHub link, directly under the app title */
+.help-attribution {
     display: flex;
-    justify-content: space-between;
+    flex-wrap: wrap;
+    justify-content: center;
     align-items: center;
-    padding: 0.5rem 1rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
-    background: rgba(0, 0, 0, 0.2);
+    gap: 0.25rem 0.6rem;
+    padding: 0 1rem 0.45rem 1rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .help-copyright {
