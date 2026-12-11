@@ -4,6 +4,10 @@ Web-based audio metadata editor for headless servers.
 
 Edit audio file metadata through a browser interface, designed for servers without desktop environments.
 
+[Screenshots](#screenshots) • [Quick Start](#quick-start) • [Features](#key-features) • [Usage](#usage-guide) • [Installation](#installation) • [Configuration](#configuration) • [Troubleshooting](#troubleshooting) • [Contributing](#contributing)
+
+## Screenshots
+
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/desktop-dark.on-dark.webp"><img src="screenshots/readme/desktop-dark.on-light.webp" alt="Metadata Remote on desktop, dark mode" width="520"></picture>
   <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/mobile-dark.on-dark.webp"><img src="screenshots/readme/mobile-dark.on-light.webp" alt="Metadata Remote on mobile, dark mode" width="256"></picture>
