@@ -5,17 +5,17 @@ Web-based audio metadata editor for headless servers.
 Edit audio file metadata through a browser interface, designed for servers without desktop environments.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/desktop-dark.on-dark.webp"><img src="screenshots/readme/desktop-dark.on-light.webp" alt="Metadata Remote on desktop, dark theme" width="520"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/mobile-dark.on-dark.webp"><img src="screenshots/readme/mobile-dark.on-light.webp" alt="Metadata Remote on mobile, dark theme" width="256"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/desktop-dark.on-dark.webp"><img src="screenshots/readme/desktop-dark.on-light.webp" alt="Metadata Remote on desktop, dark mode" width="520"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/mobile-dark.on-dark.webp"><img src="screenshots/readme/mobile-dark.on-light.webp" alt="Metadata Remote on mobile, dark mode" width="256"></picture>
 </p>
 
 <details>
-<summary>Light theme</summary>
+<summary>Light mode</summary>
 <br>
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/desktop-light.on-dark.webp"><img src="screenshots/readme/desktop-light.on-light.webp" alt="Metadata Remote on desktop, light theme" width="520"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/mobile-light.on-dark.webp"><img src="screenshots/readme/mobile-light.on-light.webp" alt="Metadata Remote on mobile, light theme" width="256"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/desktop-light.on-dark.webp"><img src="screenshots/readme/desktop-light.on-light.webp" alt="Metadata Remote on desktop, light mode" width="520"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/mobile-light.on-dark.webp"><img src="screenshots/readme/mobile-light.on-light.webp" alt="Metadata Remote on mobile, light mode" width="256"></picture>
 </p>
 
 </details>
