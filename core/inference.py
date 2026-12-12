@@ -44,8 +44,8 @@ from core.metadata.multivalue import DISPLAY_SEPARATOR
 class MetadataInferenceEngine:
     """Universal Metadata Inference Algorithm Implementation"""
     
-    # How often one MusicBrainz request is sent when the answer is 503 or 429,
-    # and the longest wait between two attempts (seconds)
+    # How often one MusicBrainz request is sent when the answer is 503 or 429 or
+    # the connection is closed, and the longest wait between two attempts (seconds)
     MB_MAX_ATTEMPTS = 3
     MB_MAX_RETRY_WAIT = 5.0
     
@@ -858,13 +858,7 @@ class MetadataInferenceEngine:
                     candidates.extend(self._extract_mb_composer_candidates(results))
             
             elif field == 'genre':
-                # Search by artist: the first name MusicBrainz knows and has tags for
-                for artist in self._genre_artist_names(evidence_state['existing_metadata']):
-                    results = self._mb_search_artist(artist)
-                    genre_candidates = self._extract_mb_genre_candidates(results)
-                    if genre_candidates:
-                        candidates.extend(genre_candidates)
-                        break
+                candidates.extend(self._mb_genre_candidates(evidence_state['existing_metadata']))
             
             elif field == 'date':
                 # Search by artist + album
@@ -885,27 +879,66 @@ class MetadataInferenceEngine:
         re.IGNORECASE
     )
     
-    def _genre_artist_names(self, existing_metadata: dict) -> List[str]:
+    def _mb_genre_candidates(self, existing_metadata: dict) -> List[dict]:
         """
-        The artist names to look up for a genre, in the order they are tried:
-        the track's artist, the album artist, then the first artist of a joint
-        credit ('Aesop Rock w/ Illogic' -> 'Aesop Rock'). A track's artist is often
-        such a credit, which MusicBrainz does not know as an artist.
+        Genre candidates from the MusicBrainz tags of the file's artist: of the
+        first of _genre_artist_names() that MusicBrainz has tags for.
+        
+        A name taken out of a joint credit is a guess ('Mandy, Indiana' is one band,
+        not 'Mandy' and others), so such a name is used only
+        - when MusicBrainz knows no artist by the name the file gives, and
+        - for an artist whose name is exactly that name.
+        The search stops when a request fails: a busy MusicBrainz is not a reason
+        to go on to a guess.
+        """
+        tagged_name_known = False
+        
+        for name, from_credit in self._genre_artist_names(existing_metadata):
+            if from_credit and tagged_name_known:
+                break
+            
+            results = self._mb_search_artist(name)
+            if self._request_state.lookup_failed:
+                break
+            
+            same_name = [
+                artist for artist in results.get('artists', [])
+                if str(artist.get('name', '')).strip().casefold() == name.casefold()
+            ]
+            if from_credit:
+                results = {'artists': same_name[:1]}
+            elif same_name:
+                tagged_name_known = True
+            
+            candidates = self._extract_mb_genre_candidates(results)
+            if candidates:
+                return candidates
+        
+        return []
+    
+    def _genre_artist_names(self, existing_metadata: dict) -> List[tuple]:
+        """
+        The artist names to look up for a genre, in the order they are tried, each
+        with whether it was taken out of a joint credit: the track's artist and the
+        album artist as the file gives them (False), then the first artist of each
+        if it is a joint credit ('Aesop Rock w/ Illogic' -> 'Aesop Rock', True).
+        A track's artist is often such a credit, which MusicBrainz does not know
+        as an artist.
         """
         artist = (existing_metadata.get('artist') or '').strip()
         albumartist = (existing_metadata.get('albumartist') or '').strip()
         
-        names = [artist, albumartist]
+        names = [(artist, False), (albumartist, False)]
         for name in (artist, albumartist):
-            names.append(self._ARTIST_CREDIT_SPLIT.split(name, maxsplit=1)[0].strip())
+            names.append((self._ARTIST_CREDIT_SPLIT.split(name, maxsplit=1)[0].strip(), True))
         
         unique = []
         seen = set()
-        for name in names:
+        for name, from_credit in names:
             key = name.lower()
             if name and key not in seen and key not in ('various artists', 'various', 'va'):
                 seen.add(key)
-                unique.append(name)
+                unique.append((name, from_credit))
         return unique
     
     def _mb_get(self, url: str) -> dict:
@@ -914,9 +947,10 @@ class MetadataInferenceEngine:
         Requests are spaced by the rate limit. Callers check their cache first,
         so the wait is only paid when a request is really sent.
         
-        MusicBrainz answers 503 (or 429) when it is shedding load. Such a request
-        is sent again, after the wait the Retry-After header asks for, up to
-        MB_MAX_ATTEMPTS times in all. Any other error is raised at once.
+        MusicBrainz answers 503 (or 429) when it is shedding load, or closes the
+        connection without an answer. Such a request is sent again, up to
+        MB_MAX_ATTEMPTS times in all: after a 503 or 429 it waits as long as the
+        Retry-After header asks for. Any other error is raised at once.
         """
         with self.mb_request_lock:
             for attempt in range(1, self.MB_MAX_ATTEMPTS + 1):
@@ -939,8 +973,25 @@ class MetadataInferenceEngine:
                         f"(attempt {attempt} of {self.MB_MAX_ATTEMPTS})"
                     )
                     time.sleep(retry_after)
+                except (urllib.error.URLError, ConnectionResetError) as e:
+                    if not self._is_connection_reset(e) or attempt == self.MB_MAX_ATTEMPTS:
+                        raise
+                    # The next attempt waits for the rate limit, as every request does
+                    logger.info(
+                        f"MusicBrainz closed the connection; retrying "
+                        f"(attempt {attempt} of {self.MB_MAX_ATTEMPTS})"
+                    )
                 finally:
                     self.mb_last_request = time.time()
+    
+    @staticmethod
+    def _is_connection_reset(error: Exception) -> bool:
+        """
+        Whether the server closed the connection instead of answering (it does so
+        under load, at once). Timeouts and failures to connect are not included.
+        """
+        reason = getattr(error, 'reason', error)
+        return isinstance(reason, ConnectionResetError)
     
     @classmethod
     def _retry_after_seconds(cls, error: urllib.error.HTTPError) -> float:
