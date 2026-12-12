@@ -35,6 +35,7 @@ from config import (
     MUSIC_DIR, INFERENCE_CACHE_DURATION, MUSICBRAINZ_RATE_LIMIT,
     MUSICBRAINZ_USER_AGENT, FIELD_THRESHOLDS, logger
 )
+from core.metadata.multivalue import DISPLAY_SEPARATOR
 
 # =========================
 # METADATA INFERENCE ENGINE
@@ -42,6 +43,14 @@ from config import (
 
 class MetadataInferenceEngine:
     """Universal Metadata Inference Algorithm Implementation"""
+    
+    # How often one MusicBrainz request is sent when the answer is 503 or 429,
+    # and the longest wait between two attempts (seconds)
+    MB_MAX_ATTEMPTS = 3
+    MB_MAX_RETRY_WAIT = 5.0
+    
+    # How many of an artist's MusicBrainz tags are suggested as genres
+    MB_GENRE_TAG_LIMIT = 3
     
     def __init__(self):
         self.cache = {}
@@ -51,12 +60,17 @@ class MetadataInferenceEngine:
         self.mb_request_lock = threading.Lock()
         self.mb_last_request = 0
         self.mb_rate_limit = MUSICBRAINZ_RATE_LIMIT
+        # Per thread: whether a MusicBrainz request of the current infer_field()
+        # call failed, so that "nothing found" and "could not ask" can be told apart
+        self._request_state = threading.local()
         
         # Confidence thresholds
         self.field_thresholds = FIELD_THRESHOLDS
         
     def infer_field(self, file_path: str, field: str, existing_metadata: dict, folder_context: dict) -> List[dict]:
         """Main entry point for inferring a single field"""
+        
+        self._request_state.lookup_failed = False
         
         # Build evidence state
         evidence_state = self._build_evidence_state(file_path, existing_metadata, folder_context)
@@ -78,6 +92,13 @@ class MetadataInferenceEngine:
         # Return top candidates with confidence >= threshold/2
         threshold = self.field_thresholds.get(field, 70) / 2
         return [c for c in final_candidates if c['confidence'] >= threshold][:5]
+    
+    def last_lookup_failed(self) -> bool:
+        """
+        Whether a MusicBrainz request failed during this thread's last infer_field()
+        call (MusicBrainz busy or unreachable): its suggestions may be incomplete.
+        """
+        return getattr(self._request_state, 'lookup_failed', False)
     
     def _build_evidence_state(self, file_path: str, existing_metadata: dict, folder_context: dict) -> dict:
         """Build comprehensive evidence state"""
@@ -767,7 +788,7 @@ class MetadataInferenceEngine:
         
         # For certain fields, query if we have good context
         if field == 'genre':
-            return bool(existing_metadata.get('artist') or existing_metadata.get('album'))
+            return bool(existing_metadata.get('artist') or existing_metadata.get('albumartist'))
         
         if field == 'date':
             return bool(existing_metadata.get('artist') and existing_metadata.get('album'))
@@ -837,11 +858,13 @@ class MetadataInferenceEngine:
                     candidates.extend(self._extract_mb_composer_candidates(results))
             
             elif field == 'genre':
-                # Search by artist
-                artist = evidence_state['existing_metadata'].get('artist')
-                if artist:
+                # Search by artist: the first name MusicBrainz knows and has tags for
+                for artist in self._genre_artist_names(evidence_state['existing_metadata']):
                     results = self._mb_search_artist(artist)
-                    candidates.extend(self._extract_mb_genre_candidates(results))
+                    genre_candidates = self._extract_mb_genre_candidates(results)
+                    if genre_candidates:
+                        candidates.extend(genre_candidates)
+                        break
             
             elif field == 'date':
                 # Search by artist + album
@@ -856,25 +879,77 @@ class MetadataInferenceEngine:
         
         return candidates
 
+    # What separates the first artist of a track from the others it is credited to
+    _ARTIST_CREDIT_SPLIT = re.compile(
+        r'\s+(?:feat\.?|ft\.?|featuring|w/|with|vs\.?)\s+|\s+&\s+|\s*[,;]\s*',
+        re.IGNORECASE
+    )
+    
+    def _genre_artist_names(self, existing_metadata: dict) -> List[str]:
+        """
+        The artist names to look up for a genre, in the order they are tried:
+        the track's artist, the album artist, then the first artist of a joint
+        credit ('Aesop Rock w/ Illogic' -> 'Aesop Rock'). A track's artist is often
+        such a credit, which MusicBrainz does not know as an artist.
+        """
+        artist = (existing_metadata.get('artist') or '').strip()
+        albumartist = (existing_metadata.get('albumartist') or '').strip()
+        
+        names = [artist, albumartist]
+        for name in (artist, albumartist):
+            names.append(self._ARTIST_CREDIT_SPLIT.split(name, maxsplit=1)[0].strip())
+        
+        unique = []
+        seen = set()
+        for name in names:
+            key = name.lower()
+            if name and key not in seen and key not in ('various artists', 'various', 'va'):
+                seen.add(key)
+                unique.append(name)
+        return unique
+    
     def _mb_get(self, url: str) -> dict:
         """
         Send one request to the MusicBrainz API and return the decoded JSON.
         Requests are spaced by the rate limit. Callers check their cache first,
         so the wait is only paid when a request is really sent.
+        
+        MusicBrainz answers 503 (or 429) when it is shedding load. Such a request
+        is sent again, after the wait the Retry-After header asks for, up to
+        MB_MAX_ATTEMPTS times in all. Any other error is raised at once.
         """
         with self.mb_request_lock:
-            time_since_last = time.time() - self.mb_last_request
-            if time_since_last < self.mb_rate_limit:
-                time.sleep(self.mb_rate_limit - time_since_last)
-            
-            try:
-                req = urllib.request.Request(url, headers={
-                    'User-Agent': MUSICBRAINZ_USER_AGENT
-                })
-                with urllib.request.urlopen(req, timeout=10) as response:
-                    return json.loads(response.read().decode('utf-8'))
-            finally:
-                self.mb_last_request = time.time()
+            for attempt in range(1, self.MB_MAX_ATTEMPTS + 1):
+                time_since_last = time.time() - self.mb_last_request
+                if time_since_last < self.mb_rate_limit:
+                    time.sleep(self.mb_rate_limit - time_since_last)
+                
+                try:
+                    req = urllib.request.Request(url, headers={
+                        'User-Agent': MUSICBRAINZ_USER_AGENT
+                    })
+                    with urllib.request.urlopen(req, timeout=10) as response:
+                        return json.loads(response.read().decode('utf-8'))
+                except urllib.error.HTTPError as e:
+                    if e.code not in (429, 503) or attempt == self.MB_MAX_ATTEMPTS:
+                        raise
+                    retry_after = self._retry_after_seconds(e)
+                    logger.info(
+                        f"MusicBrainz returned {e.code}; retrying in {retry_after:g}s "
+                        f"(attempt {attempt} of {self.MB_MAX_ATTEMPTS})"
+                    )
+                    time.sleep(retry_after)
+                finally:
+                    self.mb_last_request = time.time()
+    
+    @classmethod
+    def _retry_after_seconds(cls, error: urllib.error.HTTPError) -> float:
+        """The wait a 503/429 response asks for, between 1 and MB_MAX_RETRY_WAIT seconds."""
+        try:
+            wait = float(error.headers.get('Retry-After', ''))
+        except (TypeError, ValueError, AttributeError):
+            wait = 1.0
+        return max(1.0, min(wait, cls.MB_MAX_RETRY_WAIT))
     
     def _extract_work_from_filename(self, evidence_state: dict) -> List[str]:
         """Extract potential work titles from filename for composer search"""
@@ -912,6 +987,7 @@ class MetadataInferenceEngine:
             return data
         except Exception as e:
             logger.error(f"MusicBrainz API error: {e}")
+            self._request_state.lookup_failed = True
             return {'works': []}
 
     def _extract_mb_composer_candidates(self, mb_data: dict) -> List[dict]:
@@ -974,6 +1050,7 @@ class MetadataInferenceEngine:
             return data
         except Exception as e:
             logger.error(f"MusicBrainz API error: {e}")
+            self._request_state.lookup_failed = True
             return {'recordings': []}
     
     def _mb_search_artist(self, artist: str) -> dict:
@@ -998,6 +1075,7 @@ class MetadataInferenceEngine:
             return data
         except Exception as e:
             logger.error(f"MusicBrainz API error: {e}")
+            self._request_state.lookup_failed = True
             return {'artists': []}
     
     def _mb_search_release(self, artist: str, album: str) -> dict:
@@ -1022,6 +1100,7 @@ class MetadataInferenceEngine:
             return data
         except Exception as e:
             logger.error(f"MusicBrainz API error: {e}")
+            self._request_state.lookup_failed = True
             return {'releases': []}
     
     def _extract_mb_candidates(self, mb_data: dict, field: str) -> List[dict]:
@@ -1071,20 +1150,40 @@ class MetadataInferenceEngine:
         return candidates
     
     def _extract_mb_genre_candidates(self, mb_data: dict) -> List[dict]:
-        """Extract genre candidates from MusicBrainz artist data"""
+        """
+        Extract genre candidates from MusicBrainz artist data: the artist's most
+        used tags, each as a suggestion of its own, and, when there are several,
+        one more suggestion that holds all of them ('pop; rock; dance'), which is
+        written as a multi-value genre.
+        """
         candidates = []
         
         for artist in mb_data.get('artists', [])[:1]:  # Just top result
-            tags = artist.get('tags', [])
-            for tag in tags[:3]:  # Top 3 tags
-                if tag.get('count', 0) > 0:
-                    candidates.append({
-                        'value': tag.get('name', ''),
-                        'confidence': min(60 + tag.get('count', 0), 80),
-                        'source': 'musicbrainz',
-                        'evidence': ['mb_artist_tag'],
-                        'tag_count': tag.get('count', 0)
-                    })
+            # MusicBrainz lists the tags in no particular order: most used first
+            # (sorted() is stable, so equally used tags keep their order)
+            tags = [
+                tag for tag in artist.get('tags', [])
+                if tag.get('count', 0) > 0 and str(tag.get('name', '')).strip()
+            ]
+            tags.sort(key=lambda tag: tag.get('count', 0), reverse=True)
+            
+            for tag in tags[:self.MB_GENRE_TAG_LIMIT]:
+                candidates.append({
+                    'value': tag['name'].strip(),
+                    'confidence': min(60 + tag.get('count', 0), 80),
+                    'source': 'musicbrainz',
+                    'evidence': ['mb_artist_tag'],
+                    'tag_count': tag.get('count', 0)
+                })
+        
+        if len(candidates) > 1:
+            # Listed after the single genres: just below the least confident one
+            candidates.append({
+                'value': DISPLAY_SEPARATOR.join(c['value'] for c in candidates),
+                'confidence': min(c['confidence'] for c in candidates) - 1,
+                'source': 'musicbrainz',
+                'evidence': ['mb_artist_tags_combined']
+            })
         
         return candidates
     

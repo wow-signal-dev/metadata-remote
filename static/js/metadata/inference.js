@@ -134,7 +134,7 @@
                 
                 // Display suggestions if still active
                 if (State.inferenceActive[field]) {
-                    this.displaySuggestions(field, data.suggestions);
+                    this.displaySuggestions(field, data.suggestions, data.lookup_failed);
                 }
             } catch (error) {
                 if (error.name !== 'AbortError') {
@@ -158,13 +158,18 @@
          * Display suggestions dropdown
          * @param {string} field - Field name
          * @param {Array} suggestions - Array of suggestion objects
+         * @param {boolean} [lookupFailed] - The online lookup failed (MusicBrainz busy or unreachable)
          */
-        displaySuggestions(field, suggestions) {
+        displaySuggestions(field, suggestions, lookupFailed) {
             const container = document.getElementById(`${field}-suggestions`);
             container.innerHTML = '';
             
             if (!suggestions || suggestions.length === 0) {
-                container.innerHTML = '<div class="no-suggestions">No suggestions available</div>';
+                // Nothing found is not the same as not having been able to ask
+                const message = lookupFailed
+                    ? 'MusicBrainz is busy. Try again in a moment.'
+                    : 'No suggestions available';
+                container.innerHTML = `<div class="no-suggestions">${message}</div>`;
             } else {
                 suggestions.forEach(suggestion => {
                     const item = document.createElement('div');

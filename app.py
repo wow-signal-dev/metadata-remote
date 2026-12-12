@@ -1882,7 +1882,9 @@ def infer_metadata_field(filename, field):
         # Format response
         return jsonify({
             'field': field,
-            'suggestions': suggestions[:5]  # Limit to top 5
+            'suggestions': suggestions[:5],  # Limit to top 5
+            # MusicBrainz was busy or unreachable: an empty list is not "nothing known"
+            'lookup_failed': inference_engine.last_lookup_failed()
         })
         
     except ValueError:
