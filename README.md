@@ -432,8 +432,9 @@ These limits keep one request within the server's two-minute time limit; see the
 
 ### Inference Not Working
 - Suggestions appear only when you click an empty Title, Artist, Album, Album Artist, Year, Genre, Track #, Disc # or Composer field in the metadata pane, not in the "Add new metadata field" form (see [Smart Metadata Inference](#smart-metadata-inference))
-- "No suggestions available" means that neither the file's name and folder nor MusicBrainz gave a result
-- Ensure the container has internet connectivity for MusicBrainz queries
+- "No suggestions available" means that neither the file's name and folder nor MusicBrainz gave a result. Genre suggestions come from MusicBrainz only, from the tags of the file's artist or album artist, so there are none for an artist that MusicBrainz has no tags for
+- "MusicBrainz is busy. Try again in a moment." means that MusicBrainz did not answer, even after three attempts. This happens when its servers are overloaded; click the empty field again a little later to repeat the request. If the filename and folders gave suggestions, those are shown instead of this message
+- Ensure the container has internet connectivity for MusicBrainz queries (without it you get the same "MusicBrainz is busy" message)
 - Check browser console for errors, and try refreshing the page
 
 ### History Not Saving
