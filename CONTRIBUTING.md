@@ -63,6 +63,28 @@ docker-compose -f docker-compose.local.yml up --build
 ```
 The application code is copied into the image, so rebuild after every change.
 
+## Architecture
+
+### Backend
+- **Framework**: Python Flask
+- **Audio Processing**: [Mutagen](https://mutagen.readthedocs.io/) library for reading and writing metadata in all supported formats
+- **Playback**: Files are streamed directly, in parts of at most 2 MB, so that a playing file does not keep the server from other requests; WavPack is converted to WAV on the fly with `wvunpack`
+- **Inference Engine**: Custom pattern recognition algorithm + MusicBrainz API
+- **History System**: In-memory with temporary file storage for album art
+
+### Frontend
+- **Framework**: Vanilla JavaScript (no dependencies)
+- **UI Components**: Custom-built with modern CSS
+- **State Management**: Centralized state object pattern
+- **Performance**: Debounced operations, request cancellation
+- **Mobile**: Responsive single-pane layout and touch support in plain CSS media queries and one small module
+
+### Container
+- **Base**: Alpine Linux (ultra-lightweight)
+- **Size**: About 83 MB
+- **Architecture**: Multi-arch support (x86_64, ARM64, ARMv7)
+- **Dependencies**: Self-contained, no external requirements
+
 ## Code Guidelines
 
 ### Python (Backend)
