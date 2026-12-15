@@ -4585,6 +4585,12 @@ label,
         min-height: 36px;
     }
 
+    /* The title row is as tall as the enlarged close button, so the row of
+       links under it starts below the button instead of running into it */
+    .help-app-name {
+        min-height: calc(36px + 0.65rem);
+    }
+
     .whats-new-ok {
         min-height: 36px;
     }
