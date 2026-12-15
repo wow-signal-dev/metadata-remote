@@ -22,7 +22,7 @@ No database, no library managers, no SSH.
 </p>
 
 <details>
-<summary>Light mode</summary>
+<summary>Take a look at light mode</summary>
 <br>
 
 <p align="center">
