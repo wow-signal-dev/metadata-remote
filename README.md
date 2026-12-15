@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/wow-signal-dev/metadata-remote/releases/latest"><img src="https://img.shields.io/github/v/release/wow-signal-dev/metadata-remote" alt="Latest release"></a>
+  <a href="https://github.com/wow-signal-dev/metadata-remote/releases/latest"><img src="https://img.shields.io/github/v/release/wow-signal-dev/metadata-remote" alt="Latest release"></a>&nbsp;
   <a href="https://github.com/wow-signal-dev/metadata-remote/pkgs/container/metadata-remote"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fghcr-badge.elias.eu.org%2Fapi%2Fwow-signal-dev%2Fmetadata-remote%2Fmetadata-remote&query=downloadCount&label=downloads&logo=docker&logoColor=white&color=blue" alt="Docker image downloads"></a>
 </p>
 
