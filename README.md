@@ -1,6 +1,6 @@
-<h1 align="center">
+<p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="static/mdrm-logo-dark-theme.png"><img src="static/mdrm-logo-light-theme.png" alt="Metadata Remote" width="600"></picture>
-</h1>
+</p>
 
 <p align="center">
   <a href="https://github.com/wow-signal-dev/metadata-remote/releases/latest"><img src="https://img.shields.io/github/v/release/wow-signal-dev/metadata-remote" alt="Latest release"></a>
@@ -9,7 +9,8 @@
 
 <div align="center">
 
-Edit your server's music metadata from any browser. No database, no library managers, no SSH.
+Edit your server's music metadata from any browser.<br>
+No database, no library managers, no SSH.
 
 [Quick Start](#quick-start) • [Features](#features) • [Comparison](#comparison-with-other-tools) • [Documentation](#documentation) • [Configuration](#configuration) • [Contributing](#contributing)
 
