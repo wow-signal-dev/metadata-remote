@@ -1,12 +1,19 @@
-# <img src="screenshots/mdrm-icon-for-light-bg.svg" alt="Alt Text" width="25" height="21"> Metadata Remote (mdrm) v1.4.0
+<h1 align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="static/mdrm-logo-dark-theme.png"><img src="static/mdrm-logo-light-theme.png" alt="Metadata Remote" width="600"></picture>
+</h1>
 
-Web-based audio metadata editor for headless servers.
+<p align="center">
+  <a href="https://github.com/wow-signal-dev/metadata-remote/releases/latest"><img src="https://img.shields.io/github/v/release/wow-signal-dev/metadata-remote" alt="Latest release"></a>
+  <a href="https://github.com/wow-signal-dev/metadata-remote/pkgs/container/metadata-remote"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fghcr-badge.elias.eu.org%2Fapi%2Fwow-signal-dev%2Fmetadata-remote%2Fmetadata-remote&query=downloadCount&label=downloads&logo=docker&logoColor=white&color=blue" alt="Docker image downloads"></a>
+</p>
 
-Edit audio file metadata through a browser interface, designed for servers without desktop environments.
+<div align="center">
 
-[Screenshots](#screenshots) • [Quick Start](#quick-start) • [Features](#features) • [Comparison](#comparison-with-other-tools) • [Documentation](#documentation) • [Configuration](#configuration) • [Contributing](#contributing)
+Edit your server's music metadata from any browser. No database, no library managers, no SSH.
 
-## Screenshots
+[Quick Start](#quick-start) • [Features](#features) • [Comparison](#comparison-with-other-tools) • [Documentation](#documentation) • [Configuration](#configuration) • [Contributing](#contributing)
+
+</div>
 
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/readme/desktop-dark.on-dark.webp"><img src="screenshots/readme/desktop-dark.on-light.webp" alt="Metadata Remote on desktop, dark mode" width="520"></picture>
@@ -73,16 +80,14 @@ Images are available for x86_64, ARM64 and ARMv7. For the full Compose file, sev
 
 ## Comparison with Other Tools
 
-| | Metadata Remote | Mp3tag | MusicBrainz Picard | Beets |
-|---------|----------------|--------|-------------------|-------|
-| **Works on headless servers** | ✅ Yes | ❌ No | ❌ No | ✅ Yes |
-| **Setup time** | ✅ < 1 minute | — | — | ❌ 30+ minutes |
-| **Edit without importing** | ✅ Direct file editing | — | — | ❌ Must import to library |
-| **Visual interface** | ✅ Full web UI | — | — | ⚠️ Terminal or basic web |
-| **Bulk operations** | ✅ Click and edit | — | — | ⚠️ Command-line only |
-| **Undo/safety** | ✅ Full history | — | — | ❌ No undo |
-| **Learning curve** | ✅ None | — | — | ❌ Steep |
-| **Smart suggestions** | ✅ Multi-source inference | — | — | ⚠️ MusicBrainz only |
+| | Metadata Remote | Mp3tag, Picard | Beets |
+|---|---|---|---|
+| **Runs on a headless server** | ✅ | ❌ | ✅ |
+| **Setup time** | ✅ Under a minute | — | ❌ 30+ minutes |
+| **Edit without importing** | ✅ | — | ❌ |
+| **Bulk edits** | ✅ Point and click | — | ⚠️ Command line |
+| **Undo** | ✅ Full history | — | ❌ |
+| **Suggestions** | ✅ Several sources | — | ⚠️ MusicBrainz only |
 
 ## Documentation
 
