@@ -120,6 +120,7 @@
                 sortDirection.addEventListener('click', (e) => {
                     e.stopPropagation();
                     State.filesSort.direction = State.filesSort.direction === 'asc' ? 'desc' : 'asc';
+                    State.saveSort();
                     this.updateSortUI();
                     this.renderFileList();
                 });
@@ -134,6 +135,7 @@
                         State.filesSort.method = sortBy;
                         // Date and size typically start descending (newest/largest first)
                         State.filesSort.direction = (sortBy === 'date' || sortBy === 'size') ? 'desc' : 'asc';
+                        State.saveSort();
                         
                         this.updateSortUI();
                         this.renderFileList();

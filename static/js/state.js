@@ -62,8 +62,8 @@ window.MetadataRemote.State = {
     
     // Separate sort state for folders and files
     foldersSort: {
-        method: 'name',      // 'name', 'date', 'size'
-        direction: 'asc'     // 'asc', 'desc'
+        method: 'date',      // 'name', 'date', 'size'
+        direction: 'desc'    // 'asc', 'desc'
     },
     filesSort: {
         method: 'name',      // 'name', 'date', 'type', 'size'
@@ -129,6 +129,53 @@ window.MetadataRemote.State = {
     processingUndoActionId: null,
     processingRedoActionId: null,  
     
+    // The sort of both panes is remembered in the browser, as the theme is
+    SORT_STORAGE_KEY: 'metadataRemote.sort',
+    SORT_METHODS: {
+        folders: ['name', 'date', 'size'],
+        files: ['name', 'date', 'type', 'size']
+    },
+    SORT_DEFAULTS: {
+        folders: { method: 'date', direction: 'desc' },
+        files: { method: 'name', direction: 'asc' }
+    },
+    
+    /**
+     * Read the sort of both panes as it was chosen the last time in this browser.
+     * A pane with nothing stored, or with something this version does not know, gets its default.
+     * @returns {{folders: {method: string, direction: string}, files: {method: string, direction: string}}}
+     */
+    loadSort() {
+        let stored = null;
+        try {
+            stored = JSON.parse(localStorage.getItem(this.SORT_STORAGE_KEY));
+        } catch (err) { /* storage not available, or not what saveSort() wrote */ }
+        
+        const sort = {};
+        for (const pane of ['folders', 'files']) {
+            const entry = stored && stored[pane];
+            const known = entry
+                && this.SORT_METHODS[pane].includes(entry.method)
+                && (entry.direction === 'asc' || entry.direction === 'desc');
+            sort[pane] = known
+                ? { method: entry.method, direction: entry.direction }
+                : { ...this.SORT_DEFAULTS[pane] };
+        }
+        return sort;
+    },
+    
+    /**
+     * Remember the sort of both panes. Call it after changing foldersSort or filesSort.
+     */
+    saveSort() {
+        try {
+            localStorage.setItem(this.SORT_STORAGE_KEY, JSON.stringify({
+                folders: this.foldersSort,
+                files: this.filesSort
+            }));
+        } catch (err) { /* storage not available: the sort lasts until the page is closed */ }
+    },
+    
     // State management methods
     reset() {
         // Reset to initial state
@@ -150,9 +197,10 @@ window.MetadataRemote.State = {
         this.multiSummary = null;
         this.currentlyPlayingFile = null;
         
-        // Reset new filter/sort state
-        this.foldersSort = { method: 'name', direction: 'asc' };
-        this.filesSort = { method: 'name', direction: 'asc' };
+        // Reset filter state; the sort of each pane is the one chosen the last time
+        const sort = this.loadSort();
+        this.foldersSort = sort.folders;
+        this.filesSort = sort.files;
         this.foldersFilter = '';
         this.folderSearch = null;
         this.filesFilter = '';

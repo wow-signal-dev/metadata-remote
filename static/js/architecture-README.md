@@ -146,6 +146,7 @@ Where a module only needs to announce something, it dispatches a custom DOM even
 ### state.js
 - Maintains all application state (current file, metadata, UI state)
 - Provides state reset (`State.reset()`)
+- Remembers the sort of both panes in `localStorage` (key `metadataRemote.sort`): `loadSort()` is read by `reset()` at start-up, and the panes call `saveSort()` after changing `foldersSort` or `filesSort`
 - Manages timers and debouncing
 
 ### api.js

@@ -62,7 +62,7 @@ Select a file and click the round button on its row, or press Enter, to play it.
 ## Finding Folders and Files
 - **Folders filter**: Click the filter icon in the Folders pane and type part of a name. Every folder in the library whose name contains the text is shown under its parent folders, however deep it is; parents shown only as the way to a match are dimmed. Clear the text to get the tree back as it was.
 - **Files filter**: Click the filter icon in the Files pane to narrow the files of the open folder by name.
-- **Sorting**: Folders can be sorted by name, date modified or size; files also by type.
+- **Sorting**: Folders can be sorted by name, date modified or size; files also by type. Folders start with the most recently changed at the top, files by name. The sort you choose for each pane is remembered in the browser.
 - **Include subfolders**: Click 🗂️ in the header of the Folders or Files pane to list every audio file beneath the selected folder, with each file's subfolder shown on its row. The switch is off whenever the page is loaded, so a large library is never read through unasked. At most 10,000 files are listed; choose a folder further down to see the rest. A folder that holds only subfolders offers a "Show files in subfolders" button in its empty list.
 - **Top-level files**: Audio files placed directly in the mounted music directory, outside any folder, are listed under **Top-level files** at the top of the Folders pane.
 - **Changes made outside Metadata Remote**: When another program adds, renames, moves or deletes folders or files (a file manager, a downloader, a copy over the network), the page follows without a reload:

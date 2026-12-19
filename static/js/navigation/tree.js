@@ -114,6 +114,7 @@
                 sortDirection.addEventListener('click', (e) => {
                     e.stopPropagation();
                     State.foldersSort.direction = State.foldersSort.direction === 'asc' ? 'desc' : 'asc';
+                    State.saveSort();
                     this.updateSortUI();
                     this.rebuildTree();
                 });
@@ -127,6 +128,7 @@
                         // When selecting a new field, always start with ascending
                         State.foldersSort.method = sortBy;
                         State.foldersSort.direction = 'asc';
+                        State.saveSort();
                         
                         this.updateSortUI();
                         this.rebuildTree();
@@ -523,6 +525,7 @@
                 State.foldersSort.method = method;
                 State.foldersSort.direction = 'asc';
             }
+            State.saveSort();
             
             this.updateSortUI();
             this.rebuildTree();
