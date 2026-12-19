@@ -657,8 +657,6 @@ def get_metadata(filename):
         
         # Get album art
         art = extract_album_art(filepath)
-        standard_fields['hasArt'] = bool(art)
-        standard_fields['art'] = art
         
         # Get format limitations
         base_format = standard_fields.get('base_format', '')
@@ -673,12 +671,15 @@ def get_metadata(filename):
             'standard_fields': standard_fields,  # Existing 9 fields (with empty values for compatibility)
             'existing_standard_fields': existing_standard_fields,  # Only fields that actually exist
             'all_fields': all_fields,            # All discovered fields
-            'album_art_data': art,
             'formatLimitations': format_limitations
         }
         
         # For backward compatibility, also include standard fields at root level
         response_data.update(standard_fields)
+        
+        # The album art is sent once: base64 of an image is large, and the page reads it here
+        response_data['hasArt'] = bool(art)
+        response_data['art'] = art
         
         return jsonify(response_data)
         

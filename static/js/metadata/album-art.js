@@ -104,20 +104,37 @@
          * @param {string} imageSrc - The image source
          * @param {HTMLElement} artDisplay - The art display container
          */
-        async displayAlbumArtWithMetadata(imageSrc, artDisplay) {
+        displayAlbumArtWithMetadata(imageSrc, artDisplay) {
             if (!artDisplay) return;
             
-            const metadata = await this.calculateImageMetadata(imageSrc);
-            const metadataText = metadata.width && metadata.height 
-                ? `${metadata.width}x${metadata.height}, ${this.formatFileSize(metadata.size)}, ${metadata.format}`
-                : '';
-            
+            // The image is put in place at once and decoded once; its size is written
+            // under it when it has loaded. (Decoding it first to measure it, and drawing
+            // it afterwards, let the art of a file left behind land on the next file.)
             artDisplay.innerHTML = `
-                <img src="${imageSrc}" class="album-art" aria-describedby="art-metadata">
-                <div class="album-art-metadata" id="art-metadata">
-                    <span>${metadataText}</span>
+                <img class="album-art" aria-describedby="art-metadata">
+                <div class="album-art-metadata" id="art-metadata" style="visibility: hidden;">
+                    <span></span>
                 </div>
             `;
+            const img = artDisplay.querySelector('img');
+            const overlay = artDisplay.querySelector('.album-art-metadata');
+            img.onload = () => {
+                if (!img.naturalWidth || !img.naturalHeight) return;
+                let size = 0;
+                let format = 'Unknown';
+                const comma = imageSrc.indexOf(',');
+                const header = /^data:image\/(\w+);base64$/.exec(imageSrc.slice(0, Math.max(comma, 0)));
+                if (header) {
+                    format = header[1].toUpperCase();
+                    // Size of the image from the length of its base64 text, less the padding
+                    const padding = imageSrc.endsWith('==') ? 2 : imageSrc.endsWith('=') ? 1 : 0;
+                    size = Math.floor(((imageSrc.length - comma - 1) * 3) / 4) - padding;
+                }
+                overlay.querySelector('span').textContent =
+                    `${img.naturalWidth}x${img.naturalHeight}, ${this.formatFileSize(size)}, ${format}`;
+                overlay.style.visibility = '';
+            };
+            img.src = imageSrc;
         },
         
         /**

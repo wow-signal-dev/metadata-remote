@@ -41,6 +41,17 @@
     let selectionTimer = null;
     const SELECTION_DELAY = 300;
     
+    // A file's metadata usually arrives within a few milliseconds. The fields of the
+    // file shown before stay on screen (switched off) for this long before the loading
+    // indicator takes their place, so that the pane does not blink at every file.
+    const LOADING_INDICATOR_DELAY = 150;
+    let loadingIndicatorTimer = null;
+    
+    // The request of the metadata pane and of the file list that is under way: given up
+    // when another one is started, so that the server does not answer for rows left behind
+    let paneRequest = null;
+    let listRequest = null;
+    
     window.MetadataRemote.Files.Manager = {
         /**
          * Initialize the files manager with required callbacks
@@ -310,8 +321,10 @@
             // another list was asked for is dropped
             const requestId = ++State.loadFilesRequestId;
             listed = null;  // no list to refresh until this one has arrived
+            if (listRequest) listRequest.abort();
+            const request = listRequest = new AbortController();
             try {
-                const data = await API.loadFiles(folderPath, State.includeSubfolders);
+                const data = await API.loadFiles(folderPath, State.includeSubfolders, request.signal);
                 if (requestId !== State.loadFilesRequestId) {
                     return;
                 }
@@ -755,6 +768,14 @@
         async loadFile(filepath, listItem, options) {
             // Increment request ID to track this as the latest request
             const requestId = ++State.loadFileRequestId;
+            const request = this.newPaneRequest();
+            
+            // Whether the pane shows one file, completely: its fields can stay until the
+            // new ones are there. Anything else (nothing, a selection, a load under way)
+            // gives way to the loading indicator at once.
+            const wrapper = document.getElementById('metadata-content-wrapper');
+            const fileShown = !State.selectionShown && !!(State.metadata && State.metadata.file_path)
+                && wrapper.style.display !== 'none' && !wrapper.classList.contains('selection-refused');
             
             // Playback goes on when another file is opened (1.4.0): it is stopped from the
             // playing bar, by starting another file, and when the playing file ends or is gone
@@ -801,11 +822,18 @@
             document.getElementById('no-file-message').style.display = 'none';
             document.getElementById('metadata-section').style.display = 'block';
             
-            // Show loading indicator
+            // Show loading indicator: at once, or if the answer takes a while (see fileShown)
             this.setLoadingText('Loading metadata...');
-            document.getElementById('metadata-content-wrapper').classList.remove('selection-refused');
-            document.getElementById('metadata-loading-indicator').style.display = 'flex';
-            document.getElementById('metadata-content-wrapper').style.display = 'none';
+            wrapper.classList.remove('selection-refused');
+            const keyboardLoad = !!(listItem && listItem.classList.contains('keyboard-focus'));
+            const showLoading = () => {
+                document.getElementById('metadata-loading-indicator').style.display = 'flex';
+                wrapper.style.display = 'none';
+                if (keyboardLoad) {
+                    UIUtils.showStatus('Loading metadata...', 'success');
+                }
+            };
+            this.cancelLoadingIndicator();
 
             // Clear all button statuses when loading a new file
             window.MetadataRemote.UI.ButtonStatus.clearAllButtonStatuses();
@@ -817,22 +845,28 @@
                 controls.classList.remove('visible');
             });
             
-            if (listItem && listItem.classList.contains('keyboard-focus')) {
-                UIUtils.showStatus('Loading metadata...', 'success');
+            if (fileShown) {
+                loadingIndicatorTimer = setTimeout(() => {
+                    loadingIndicatorTimer = null;
+                    if (requestId === State.loadFileRequestId) showLoading();
+                }, LOADING_INDICATOR_DELAY);
+            } else {
+                showLoading();
             }
             
             State.currentAlbumArt = null;
             State.pendingAlbumArt = null;
             
-            UIUtils.setFormEnabled(false);
+            UIUtils.setFormEnabled(false, true);
             
             try {
-                const data = await API.getMetadata(filepath);
+                const data = await API.getMetadata(filepath, request.signal);
                 
                 if (requestId !== State.loadFileRequestId) {
                     // A newer request has been made, discard this response
                     return;
                 }
+                this.cancelLoadingIndicator();
                     State.originalMetadata = {
                         title: data.title || '',
                         artist: data.artist || '',
@@ -952,7 +986,7 @@
                 }
                 } // Close the else block for artDisplay check
                 
-                UIUtils.setFormEnabled(true);
+                UIUtils.setFormEnabled(true, true);
                 
                 if (listItem && listItem.classList.contains('keyboard-focus')) {
                     UIUtils.hideStatus();
@@ -961,8 +995,9 @@
                 // Check if this is still the most recent request before showing error
                 if (requestId === State.loadFileRequestId) {
                     console.error('Error loading metadata:', err);
+                    this.cancelLoadingIndicator();
                     UIUtils.showStatus('Error loading metadata', 'error');
-                    UIUtils.setFormEnabled(true);
+                    UIUtils.setFormEnabled(true, true);
                     
                     // Hide loading indicator on error
                     document.getElementById('metadata-loading-indicator').style.display = 'none';
@@ -1040,6 +1075,8 @@
             
             this.cancelPendingSelectionLoad();
             const requestId = ++State.loadFileRequestId;
+            const request = this.newPaneRequest();
+            this.cancelLoadingIndicator();
             const Editor = window.MetadataRemote.Metadata.Editor;
             const AlbumArt = window.MetadataRemote.Metadata.AlbumArt;
             
@@ -1076,7 +1113,7 @@
             State.currentAlbumArt = null;
             State.pendingAlbumArt = null;
             
-            UIUtils.setFormEnabled(false);
+            UIUtils.setFormEnabled(false, true);
             
             // More files than the server takes in one selection: the page refuses, without
             // asking. The pane shows the reason and nothing else, and no summary is kept,
@@ -1094,13 +1131,13 @@
                 wrapper.classList.add('selection-refused');
                 document.getElementById('metadata-loading-indicator').style.display = 'none';
                 wrapper.style.display = '';
-                UIUtils.setFormEnabled(true);
+                UIUtils.setFormEnabled(true, true);
                 return;
             }
             
             let failure = null;
             try {
-                const summary = await API.getMetadataSummary(paths);
+                const summary = await API.getMetadataSummary(paths, request.signal);
                 if (requestId !== State.loadFileRequestId) {
                     return;
                 }
@@ -1139,10 +1176,31 @@
             
             document.getElementById('metadata-loading-indicator').style.display = 'none';
             document.getElementById('metadata-content-wrapper').style.display = '';
-            UIUtils.setFormEnabled(true);
+            UIUtils.setFormEnabled(true, true);
             
             if (failure) {
                 UIUtils.showStatus(failure.message || 'Error loading metadata', 'error');
+            }
+        },
+        
+        /**
+         * Give up the request the metadata pane is waiting for, if any, and start the
+         * next one. For the two loads of the pane (one file, a selection).
+         * @returns {AbortController} Its signal goes to the new request
+         */
+        newPaneRequest() {
+            if (paneRequest) paneRequest.abort();
+            paneRequest = new AbortController();
+            return paneRequest;
+        },
+        
+        /**
+         * Drop a loading indicator that is waiting to be shown (LOADING_INDICATOR_DELAY)
+         */
+        cancelLoadingIndicator() {
+            if (loadingIndicatorTimer) {
+                clearTimeout(loadingIndicatorTimer);
+                loadingIndicatorTimer = null;
             }
         },
         

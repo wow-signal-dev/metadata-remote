@@ -287,9 +287,30 @@ const AudioMetadataEditor = {
         
         const folderPath = item.dataset.path;
         if (folderPath !== undefined) {
+            this.loadNowOrAfterKeyRepeat(() => this.loadFiles(folderPath));
+        }
+    },
+
+    /**
+     * Start a load for the row that was just chosen. A click or a single key press
+     * loads at once (a load that is under way for another row is given up, see
+     * Files.Manager). While an arrow key is held down the rows go by many times a
+     * second: then the load waits until the key has rested on a row for a moment.
+     * @param {Function} load - Starts the load
+     * @param {number} [wait] - Milliseconds to wait in any case (0: load at once)
+     */
+    loadNowOrAfterKeyRepeat(load, wait = 0) {
+        State.loadFileDebounceTimer = null;
+        const keyRepeat = window.MetadataRemote.Navigation.keyRepeatHandler;
+        // isRepeating is a property here: the handler's field of that name hides its method
+        const repeating = !!keyRepeat && keyRepeat.isRepeating === true;
+        if (wait > 0 || repeating) {
             State.loadFileDebounceTimer = setTimeout(() => {
-                this.loadFiles(folderPath);
-            }, 150);
+                State.loadFileDebounceTimer = null;
+                load();
+            }, Math.max(wait, 150));
+        } else {
+            load();
         }
     },
 
@@ -327,9 +348,10 @@ const AudioMetadataEditor = {
             
             const filepath = item.dataset.filepath;
             if (filepath) {
-                State.loadFileDebounceTimer = setTimeout(() => {
-                    this.loadFile(filepath, item);
-                }, 300);
+                // A selection of several files is read as a whole, which takes longer and
+                // cannot be given up on the server: it waits until the selection rests
+                const several = State.selectedFiles.length > 1;
+                this.loadNowOrAfterKeyRepeat(() => this.loadFile(filepath, item), several ? 300 : 0);
             }
         }
     },

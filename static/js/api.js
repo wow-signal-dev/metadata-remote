@@ -37,11 +37,12 @@ window.MetadataRemote.API = {
         try {
             response = await fetch(url, options);
         } catch (error) {
-            // fetch() only rejects when no response arrived (server unreachable, request aborted)
-            console.error(`API error for ${url}:`, error);
+            // fetch() only rejects when no response arrived (server unreachable, request aborted).
+            // A request the page itself gave up (options.signal) is not an error.
             if (error.name === 'AbortError') {
                 throw error;
             }
+            console.error(`API error for ${url}:`, error);
             const networkError = new Error('Network error');
             networkError.isNetworkError = true;
             throw networkError;
@@ -80,9 +81,10 @@ window.MetadataRemote.API = {
         return this.call(`/tree-search?q=${encodeURIComponent(query)}`);
     },
     
-    async loadFiles(folderPath, recursive = false) {
+    async loadFiles(folderPath, recursive = false, signal) {
         // recursive: also the files of every folder beneath it (each with its 'folder')
-        return this.call(`/files/${encodeURIComponent(folderPath)}${recursive ? '?recursive=1' : ''}`);
+        // signal: of an AbortController, for a request the page may give up
+        return this.call(`/files/${encodeURIComponent(folderPath)}${recursive ? '?recursive=1' : ''}`, { signal });
     },
     
     // File operations
@@ -109,8 +111,8 @@ window.MetadataRemote.API = {
     },
     
     // Metadata operations
-    async getMetadata(filepath) {
-        return this.call(`/metadata/${encodeURIComponent(filepath)}`);
+    async getMetadata(filepath, signal) {
+        return this.call(`/metadata/${encodeURIComponent(filepath)}`, { signal });
     },
     
     async setMetadata(filepath, data) {
@@ -149,10 +151,11 @@ window.MetadataRemote.API = {
     
     // What the selected files have in common: per field whether it is the same in all
     // of them, and the state of their album art. Nothing is written.
-    async getMetadataSummary(paths) {
+    async getMetadataSummary(paths, signal) {
         return this.call('/metadata/summary', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
+            signal: signal,
             body: JSON.stringify({ paths: paths })
         });
     },
