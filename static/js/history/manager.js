@@ -322,23 +322,27 @@
          * Undo the selected action
          */
         async undoAction() {
-            if (!State.selectedHistoryAction) return;
+            // The action as it is selected now. Another one can be clicked while the
+            // requests below are under way, and the undo must not go to that one.
+            const actionId = State.selectedHistoryAction;
+            if (!actionId) return;
 
             // Track that we're processing this action
-            State.processingUndoActionId = State.selectedHistoryAction;
+            State.processingUndoActionId = actionId;
             this.updateHistoryList(); // Re-render to show processing state
             
             try {
                 // Get action details before undo
-                const actionDetails = await API.getHistoryAction(State.selectedHistoryAction);
+                const actionDetails = await API.getHistoryAction(actionId);
                 
-                // Remember current state
+                // What the page shows as the undo is sent. A file or folder opened after
+                // that is read after the undo and stays as it is.
                 const currentFileBefore = State.currentFile;
                 const currentPathBefore = State.currentPath;
-                
+                const paneMovedOn = window.MetadataRemote.Metadata.Editor.paneWatch();
                 
                 // Perform the undo
-                const result = await API.undoAction(State.selectedHistoryAction);
+                const result = await API.undoAction(actionId);
                 
                 if (result.status === 'success' || result.status === 'partial') {
                     if (result.status === 'partial') {
@@ -348,11 +352,13 @@
                         showStatusCallback(`Undo successful! ${result.filesUpdated} file(s) reverted.`, 'success');
                     }
                     
-                    // Always reload the file list
-                    await loadFilesCallback(currentPathBefore);
+                    // Reload the file list, unless another folder has been chosen meanwhile
+                    if (State.currentPath === currentPathBefore) {
+                        await loadFilesCallback(currentPathBefore);
+                    }
                     
                     // Reload the current file, or the selection shown, to show its restored state
-                    await this.reloadShown(currentFileBefore);
+                    await this.reloadShown(currentFileBefore, paneMovedOn, actionDetails.files);
                     
                     // Update the action in our local state if provided
                     if (result.action) {
@@ -391,23 +397,27 @@
          * Redo the selected action
          */
         async redoAction() {
-            if (!State.selectedHistoryAction) return;
+            // The action as it is selected now. Another one can be clicked while the
+            // requests below are under way, and the redo must not go to that one.
+            const actionId = State.selectedHistoryAction;
+            if (!actionId) return;
 
             // Track that we're processing this action
-            State.processingRedoActionId = State.selectedHistoryAction;
+            State.processingRedoActionId = actionId;
             this.updateHistoryList(); // Re-render to show processing state
             
             try {
                 // Get action details before redo
-                const actionDetails = await API.getHistoryAction(State.selectedHistoryAction);
+                const actionDetails = await API.getHistoryAction(actionId);
                 
-                // Remember current state
+                // What the page shows as the redo is sent. A file or folder opened after
+                // that is read after the redo and stays as it is.
                 const currentFileBefore = State.currentFile;
                 const currentPathBefore = State.currentPath;
-                
+                const paneMovedOn = window.MetadataRemote.Metadata.Editor.paneWatch();
                 
                 // Perform the redo
-                const result = await API.redoAction(State.selectedHistoryAction);
+                const result = await API.redoAction(actionId);
                 
                 if (result.status === 'success' || result.status === 'partial') {
                     if (result.status === 'partial') {
@@ -417,11 +427,13 @@
                         showStatusCallback(`Redo successful! ${result.filesUpdated} file(s) updated.`, 'success');
                     }
                     
-                    // Always reload the file list
-                    await loadFilesCallback(currentPathBefore);
+                    // Reload the file list, unless another folder has been chosen meanwhile
+                    if (State.currentPath === currentPathBefore) {
+                        await loadFilesCallback(currentPathBefore);
+                    }
                     
                     // Reload the current file, or the selection shown, to show its restored state
-                    await this.reloadShown(currentFileBefore);
+                    await this.reloadShown(currentFileBefore, paneMovedOn, actionDetails.files);
                     
                     // Update the action in our local state if provided
                     if (result.action) {
@@ -459,10 +471,18 @@
         /**
          * After an undo or redo: read what the metadata pane shows again. With several
          * files selected that is the selection; otherwise the file that was open, if
-         * it is still listed.
+         * it is listed or the action changed it. (Until 2026-12-22 a file of another
+         * folder than the one listed kept showing the undone values, and the next "Save
+         * all fields" wrote them back.) A pane loaded anew since the action was sent was read after it
+         * and is left alone. (Until 2026-12-21 the page went back to the file that was open
+         * before, also under a long-field editor opened on another one meanwhile, which
+         * then wrote to that file.)
          * @param {string|null} currentFileBefore - The file that was open before the action
+         * @param {Function} paneMovedOn - Editor.paneWatch(), taken when the action was sent
+         * @param {Array<string>} changedFiles - The files of the action, as paths on the server
          */
-        async reloadShown(currentFileBefore) {
+        async reloadShown(currentFileBefore, paneMovedOn, changedFiles) {
+            if (paneMovedOn()) return;
             const Editor = window.MetadataRemote.Metadata.Editor;
             if (Editor && Editor.isSelection()) {
                 await Editor.reloadPane();
@@ -471,8 +491,10 @@
             if (currentFileBefore) {
                 const listItem = Array.from(document.querySelectorAll('#file-list li[data-filepath]'))
                     .find(row => row.dataset.filepath === currentFileBefore);
-                if (listItem) {
-                    await loadFileCallback(currentFileBefore, listItem);
+                const changed = State.currentFile === currentFileBefore
+                    && (changedFiles || []).some(path => path.endsWith(`/${currentFileBefore}`));
+                if (listItem || changed) {
+                    await loadFileCallback(currentFileBefore, listItem || null);
                 }
             }
         },

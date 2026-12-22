@@ -39,6 +39,9 @@
     // Import TransitionController (will be defined later)
     let TransitionController = null;
     
+    // Counts the presses of "Reset" (see resetForm)
+    let resetRequestId = 0;
+    
     // Dynamic fields tracking
     let dynamicFields = new Map();
     const standardFields = ['title', 'artist', 'album', 'albumartist', 'date', 'genre', 'composer', 'track', 'disc'];
@@ -229,16 +232,6 @@
             if (!shown || shown.paths.length !== State.selectedFiles.length) return [];
             if (shown.paths.some((path, i) => path !== State.selectedFiles[i])) return [];
             return shown.paths.slice();
-        },
-        
-        /**
-         * Text that is the same for as long as the pane shows the same file or files.
-         * For answers that arrive late (an image being fetched).
-         * @returns {string}
-         */
-        targetKey() {
-            if (!this.isSelection()) return State.currentFile || '';
-            return State.multiSummary ? State.multiSummary.paths.join('\n') : '\n';
         },
         
         /**
@@ -469,18 +462,26 @@
         },
         
         /**
+         * The words for a write to several files that did not reach every file
+         * @param {string} verb - e.g. 'Applied to'
+         * @param {Object} result - The server's answer
+         * @returns {string|null} null if it reached every file
+         */
+        partialFailure(verb, result) {
+            const errors = (result && result.errors) || [];
+            if (!errors.length) return null;
+            return `${verb} ${result.filesUpdated || 0} files; ${errors.length} failed: ${errors[0]}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ''}`;
+        },
+        
+        /**
          * Keep the outcome of a write to the selection that did not reach every file,
          * to be shown above the fields when the pane is drawn next.
          * @param {string} verb - e.g. 'Deleted from'
          * @param {Object} result - The server's answer
          */
         noteSelectionOutcome(verb, result) {
-            const errors = (result && result.errors) || [];
-            if (!errors.length) return;
-            this.selectionOutcome = {
-                text: `${verb} ${result.filesUpdated || 0} files; ${errors.length} failed: ${errors[0]}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ''}`,
-                details: errors.join('\n')
-            };
+            const text = this.partialFailure(verb, result);
+            if (text) this.selectionOutcome = { text, details: result.errors.join('\n') };
         },
         
         /**
@@ -488,7 +489,7 @@
          * The other fields are left as they are, with whatever has been typed in them.
          * @param {Array<string>} fields - Field IDs that were written
          * @param {Object} [sent] - {fieldId: text that was sent}
-         * @param {boolean} [withArt] - Also show the album art as it is now
+         * @param {boolean} [withArt] - Also show the album art as it is now, unless an image waits to be saved
          */
         async refreshSelection(fields, sent, withArt) {
             const shown = State.multiSummary;
@@ -511,7 +512,7 @@
                 this.markMixedFields();
                 this.showSelectionNotice(summary);
                 
-                if (withArt && window.MetadataRemote.Metadata.AlbumArt) {
+                if (withArt && !State.pendingAlbumArt && window.MetadataRemote.Metadata.AlbumArt) {
                     window.MetadataRemote.Metadata.AlbumArt.showSelectionArt(summary);
                 }
             } catch (err) {
@@ -634,17 +635,27 @@
                 }
             });
             
-            if (State.pendingAlbumArt) {
-                data.art = State.pendingAlbumArt;
+            // The image that waits now is sent. One that comes while the request runs
+            // (asked for by its address before "Save all fields" was pressed) is not:
+            // it goes on waiting, with its buttons. (Until 2026-12-21 it was taken for
+            // the saved one.)
+            const artSent = State.pendingAlbumArt || null;
+            if (artSent) {
+                data.art = artSent;
             }
             
             UIUtils.setFormEnabled(false);
             showButtonStatus(button, 'Saving...', 'processing');
             
+            const file = State.currentFile;
+            const paneMovedOn = this.paneWatch();
+            
             try {
-                const result = await API.setMetadata(State.currentFile, data);
+                const result = await API.setMetadata(file, data);
                 
-                if (result.status === 'success') {
+                if (paneMovedOn()) {
+                    this.writeAnsweredLate(result.status === 'success' ? null : this.lateFailure('save', file));
+                } else if (result.status === 'success') {
                     showButtonStatus(button, 'Saved!', 'success', 3000);
                     
                     Object.keys(data).forEach(key => {
@@ -666,12 +677,14 @@
                         }
                     });
                     
-                    if (State.pendingAlbumArt) {
-                        State.currentAlbumArt = State.pendingAlbumArt;
-                        document.querySelector('.save-image-btn').style.display = 'none';
-                        document.querySelector('.apply-folder-btn').style.display = 'none';
+                    if (artSent) State.currentAlbumArt = artSent;
+                    if ((State.pendingAlbumArt || null) === artSent) {
+                        if (artSent) {
+                            document.querySelector('.save-image-btn').style.display = 'none';
+                            document.querySelector('.apply-folder-btn').style.display = 'none';
+                        }
+                        State.pendingAlbumArt = null;
                     }
-                    State.pendingAlbumArt = null;
                     
                     loadHistoryCallback();
                 } else {
@@ -681,7 +694,9 @@
                 console.error('Error saving metadata:', err);
                 // Check for specific format-related errors
                 const errorMessage = err.message || '';
-                if (errorMessage.includes('Album art is not supported')) {
+                if (paneMovedOn()) {
+                    this.writeAnsweredLate(this.lateFailure('save', file, errorMessage));
+                } else if (errorMessage.includes('Album art is not supported')) {
                     showButtonStatus(button, 'Album art not supported for this format', 'error', 5000);
                 } else {
                     // err.message is the server's reason ("Permission denied", ...)
@@ -691,8 +706,8 @@
             
             UIUtils.setFormEnabled(true);
             
-            // Restore focus to the previously focused element
-            if (previouslyFocused && previouslyFocused.id && document.getElementById(previouslyFocused.id)) {
+            // Restore focus to the previously focused element (not into a pane loaded since)
+            if (!paneMovedOn() && previouslyFocused && previouslyFocused.id && document.getElementById(previouslyFocused.id)) {
                 const element = document.getElementById(previouslyFocused.id);
                 element.focus();
                 if (element.tagName === 'INPUT') {
@@ -732,48 +747,84 @@
                 return;
             }
             
+            const label = this.selectionLabel();
             UIUtils.setFormEnabled(false);
-            showButtonStatus(button, `Saving to ${this.selectionLabel()}...`, 'processing');
+            showButtonStatus(button, `Saving to ${label}...`, 'processing');
             
             const written = [];
             const sent = {};
             const problems = [];
-            let partial = false;
+            const reasons = [];      // of the problems, without the name of the field
+            let partial = null;      // the answer with the most files that failed, if some did
+            const notePartial = (outcome, result) => {
+                if (outcome.partial && (!partial || (result.errors || []).length > (partial.errors || []).length)) partial = result;
+            };
+            // The answers are for the pane as it is now. If it is loaded anew before the
+            // last one is there, nothing below touches it. (Until 2026-12-21 the file
+            // opened meanwhile said "Saved to N files!", and what was typed into it lost
+            // its buttons and the keyboard.)
+            const paneMovedOn = this.paneWatch();
             
             for (const { field, value } of edits) {
                 try {
-                    const outcome = UIUtils.describeFolderResult(await API.applyFieldToFiles(targets, field, value));
+                    const result = await API.applyFieldToFiles(targets, field, value);
+                    const outcome = UIUtils.describeFolderResult(result);
                     if (outcome.ok) {
                         written.push(field);
                         sent[field] = value;
-                        partial = partial || outcome.partial;
+                        notePartial(outcome, result);
                     } else {
                         problems.push(`${field}: not saved`);
+                        reasons.push(result.error || '');
                     }
                 } catch (err) {
                     console.error(`Error saving ${field} to the selected files:`, err);
                     problems.push(`${field}: ${this.describeFilesError(err, 'not saved')}`);
+                    reasons.push(this.describeFilesError(err, ''));
                 }
             }
             
             let artWritten = false;
             if (art) {
                 try {
-                    const outcome = UIUtils.describeFolderResult(await API.applyArtToFiles(targets, art));
+                    const result = await API.applyArtToFiles(targets, art);
+                    const outcome = UIUtils.describeFolderResult(result);
                     artWritten = outcome.ok;
-                    partial = partial || outcome.partial;
-                    if (!outcome.ok) problems.push('Album art: not saved');
+                    notePartial(outcome, result);
+                    if (!outcome.ok) {
+                        problems.push('Album art: not saved');
+                        reasons.push(result.error || '');
+                    }
                 } catch (err) {
                     console.error('Error saving album art to the selected files:', err);
                     problems.push(`Album art: ${this.describeFilesError(err, 'not saved')}`);
+                    reasons.push(this.describeFilesError(err, ''));
                 }
-                if (artWritten) State.pendingAlbumArt = null;
+                // The image that was written is no longer waiting. In a pane loaded anew
+                // since, the image that waits and the album art shown are that pane's;
+                // and an image that came while the request ran (asked for by its
+                // address beforehand) was not written: it goes on waiting, and is shown.
+                if (artWritten && !paneMovedOn() && State.pendingAlbumArt === art) State.pendingAlbumArt = null;
             }
             
-            await this.refreshSelection(written, sent, artWritten);
-            written.forEach(field => this.hideFieldControls(field));
+            if (!paneMovedOn()) await this.refreshSelection(written, sent, artWritten);
             
             const total = edits.length + (art ? 1 : 0);
+            if (paneMovedOn()) {
+                let failure = null;
+                if (problems.length === total) {
+                    failure = this.lateFailure(edits.length ? 'save' : 'artSave', label, reasons[0]);
+                } else if (problems.length) {
+                    failure = `${problems.length} of ${total} changes to ${label} not saved: ${problems[0]}${problems.length > 1 ? ` (and ${problems.length - 1} more)` : ''}`;
+                } else {
+                    failure = this.partialFailure('Applied to', partial);
+                }
+                this.writeAnsweredLate(failure, written.length > 0 || artWritten);
+                UIUtils.setFormEnabled(true);
+                return;
+            }
+            
+            written.forEach(field => this.hideFieldControls(field));
             if (problems.length) {
                 console.warn('Saving to the selected files finished with errors:', problems);
                 showButtonStatus(button, problems.length === total && total === 1
@@ -783,7 +834,7 @@
             } else if (partial) {
                 showButtonStatus(button, 'Saved, but some files failed', 'warning', 5000);
             } else {
-                showButtonStatus(button, `Saved to ${this.selectionLabel()}!`, 'success', 3000);
+                showButtonStatus(button, `Saved to ${label}!`, 'success', 3000);
             }
             
             if (written.length || artWritten) {
@@ -821,8 +872,27 @@
             const button = document.querySelector('.clear-btn');
             showButtonStatus(button, '', 'processing');
             
+            // The answer belongs to the pane as it is now. If another file, a selection
+            // or this file again is loaded into the pane before the answer is there, or
+            // the file gets another name, the answer is dropped: it would draw this
+            // file's fields and album art over what the pane shows by then, and a save
+            // would write them to the file that is open then.
+            const file = State.currentFile;
+            const loadId = State.loadFileRequestId;
+            const resetId = ++resetRequestId;
+            const paneMovedOn = () => {
+                if (State.currentFile === file && State.loadFileRequestId === loadId) return false;
+                // A load into the pane has cleared the button already. Without one (a
+                // rename) it still turns, unless "Reset" was pressed again since.
+                if (resetId === resetRequestId && State.loadFileRequestId === loadId) {
+                    ButtonStatus.clearButtonStatus(button);
+                }
+                return true;
+            };
+            
             try {
-                const data = await API.getMetadata(State.currentFile);
+                const data = await API.getMetadata(file);
+                if (paneMovedOn()) return;
                 
                 State.originalMetadata = {
                     title: data.title || '',
@@ -894,6 +964,7 @@
                     }
                 }
             } catch (err) {
+                if (paneMovedOn()) return;
                 console.error('Error resetting form:', err);
                 showButtonStatus(button, '', 'error');
             }
@@ -935,10 +1006,15 @@
             // Treat single space as empty to ensure consistency
             data[field] = value === ' ' ? '' : value;
             
+            const file = State.currentFile;
+            const paneMovedOn = this.paneWatch();
+            
             try {
-                const result = await API.setMetadata(State.currentFile, data);
+                const result = await API.setMetadata(file, data);
                 
-                if (result.status === 'success') {
+                if (paneMovedOn()) {
+                    this.writeAnsweredLate(result.status === 'success' ? null : this.lateFailure('save', file));
+                } else if (result.status === 'success') {
                     showButtonStatus(button, 'Saved to file!', 'success', 2000);
                     State.originalMetadata[field] = value;
                     
@@ -975,7 +1051,11 @@
                 }
             } catch (err) {
                 console.error(`Error saving ${field} to file:`, err);
-                showButtonStatus(button, err.message || 'Error saving field', 'error');
+                if (paneMovedOn()) {
+                    this.writeAnsweredLate(this.lateFailure('save', file, err.message));
+                } else {
+                    showButtonStatus(button, err.message || 'Error saving field', 'error');
+                }
             }
             
             button.disabled = false;
@@ -997,37 +1077,49 @@
             const typed = input.value.trim();
             const value = typed === ' ' ? '' : typed;
             
+            const label = this.selectionLabel();
             button.disabled = true;
-            showButtonStatus(button, `Applying to ${this.selectionLabel()}...`, 'processing');
+            showButtonStatus(button, `Applying to ${label}...`, 'processing');
+            
+            const paneMovedOn = this.paneWatch();
             
             try {
                 const result = await API.applyFieldToFiles(targets, field, value);
                 const outcome = UIUtils.describeFolderResult(result);
                 
-                if (outcome.ok) {
+                if (paneMovedOn()) {
+                    this.writeAnsweredLate(outcome.ok ? this.partialFailure('Applied to', result) : this.lateFailure('save', label, result.error), outcome.ok);
+                } else if (outcome.ok) {
                     showButtonStatus(button, outcome.partial ? `${outcome.message}: ${result.errors[0]}` : outcome.message, outcome.type, 3000);
                     
                     // The field as the files now hold it; other fields keep what was typed in them
                     await this.refreshSelection([field], { [field]: value });
                     setTimeout(() => {
-                        if (input.value === (State.originalMetadata[field] || '')) {
+                        // Not the controls of a pane loaded in that second
+                        if (!paneMovedOn() && input.value === (State.originalMetadata[field] || '')) {
                             this.hideFieldControls(field);
                         }
                     }, 1000);
                     
                     loadHistoryCallback();
                     
-                    input.focus();
-                    if (input.dataset.dynamic !== 'true') {
-                        input.dataset.editing = 'false';
-                        input.readOnly = true;
+                    if (!paneMovedOn()) {
+                        input.focus();
+                        if (input.dataset.dynamic !== 'true') {
+                            input.dataset.editing = 'false';
+                            input.readOnly = true;
+                        }
                     }
                 } else {
                     showButtonStatus(button, result.error || 'Failed to apply', 'error');
                 }
             } catch (err) {
                 console.error(`Error applying ${field} to the selected files:`, err);
-                showButtonStatus(button, this.describeFilesError(err, 'Error applying to the files'), 'error');
+                if (paneMovedOn()) {
+                    this.writeAnsweredLate(this.lateFailure('save', label, this.describeFilesError(err, '')));
+                } else {
+                    showButtonStatus(button, this.describeFilesError(err, 'Error applying to the files'), 'error');
+                }
             }
             
             button.disabled = false;
@@ -1062,6 +1154,9 @@
             setFormEnabled(false);
             showButtonStatus(button, 'Applying to folder...', 'processing');
             
+            const openFile = State.currentFile;
+            const paneMovedOn = this.paneWatch();
+            
             try {
                 // Send normalized value (single space becomes empty)
                 const normalizedValue = value === ' ' ? '' : value;
@@ -1069,7 +1164,9 @@
                 
                 const outcome = UIUtils.describeFolderResult(result);
                 
-                if (outcome.ok) {
+                if (paneMovedOn()) {
+                    this.writeAnsweredLate(outcome.ok ? this.partialFailure('Applied to', result) : this.lateFailure('folder', openFile, result.error), outcome.ok);
+                } else if (outcome.ok) {
                     showButtonStatus(button, outcome.message, outcome.type, 3000);
                     State.originalMetadata[field] = value;
                     setTimeout(() => {
@@ -1103,7 +1200,11 @@
                 }
             } catch (err) {
                 console.error(`Error applying ${fieldLabel} to folder:`, err);
-                showButtonStatus(button, err.message || 'Error applying to folder', 'error');
+                if (paneMovedOn()) {
+                    this.writeAnsweredLate(this.lateFailure('folder', openFile, err.message));
+                } else {
+                    showButtonStatus(button, err.message || 'Error applying to folder', 'error');
+                }
             }
             
             button.disabled = false;
@@ -1133,6 +1234,61 @@
                 return Files.loadFile(State.currentFile, State.selectedListItem);
             }
             return Promise.resolve();
+        },
+        
+        /**
+         * For a request that writes what the pane shows, taken before it is sent: a
+         * test of whether the pane has been loaded anew by the time the answer is
+         * there (another file, a selection, the same file again, a load that failed).
+         * The answer is then not for what the pane holds. The stored values the page
+         * keeps, the boxes and the buttons are that later load's, and acting on the
+         * answer put one file's text into the pane of another, from where the next
+         * save wrote it into that file. A new name for the file is no new load: the
+         * pane still holds what was written.
+         * @returns {function(): boolean}
+         */
+        paneWatch() {
+            const loadId = State.loadFileRequestId;
+            return () => State.loadFileRequestId !== loadId;
+        },
+        
+        /**
+         * The answer to a write came after the pane had been loaded anew (paneWatch).
+         * Nothing of the pane is touched: it was read after the write. The write is
+         * done all the same, so the history is read again. One that failed is said
+         * with the file's name, since the button that would say it is another file's now;
+         * so is one that did not reach every file.
+         * @param {string|null} [failure] - What to tell the user if the write failed
+         *     (lateFailure), wholly or for some of the files (partialFailure)
+         * @param {boolean} [written] - Whether anything was written; by default, if there is no failure to tell
+         */
+        writeAnsweredLate(failure, written = !failure) {
+            if (written && loadHistoryCallback) {
+                loadHistoryCallback();
+            }
+            if (failure) {
+                UIUtils.showStatus(failure, 'error');
+            }
+        },
+        
+        /**
+         * The words for a write that failed and was answered late
+         * @param {string} kind - 'save', 'delete' or 'folder'; for album art 'artSave', 'artDelete' or 'artFolder'
+         * @param {string} target - Path of the file that was open, or the name of what was written to
+         * @param {string} [reason] - The server's reason
+         * @returns {string}
+         */
+        lateFailure(kind, target, reason) {
+            const name = String(target || '').split('/').pop();
+            const text = {
+                save: `${name} was not saved`,
+                delete: `The field was not deleted from ${name}`,
+                folder: `The folder of ${name} was not changed`,
+                artSave: `The album art of ${name} was not saved`,
+                artDelete: `The album art of ${name} was not deleted`,
+                artFolder: `The album art of the folder of ${name} was not changed`
+            }[kind];
+            return reason ? `${text}: ${reason}` : text;
         },
         
         /**
@@ -1216,9 +1372,14 @@
             }
             const file = State.currentFile;
             if (!file) return;
+            // The answer is older than what the pane holds, and is dropped, if the pane
+            // was loaded anew meanwhile or the field was saved again: every save puts
+            // what it wrote into State.originalMetadata when it is answered
+            const paneMovedOn = this.paneWatch();
+            const known = State.originalMetadata[field];
             try {
                 const data = await API.getMetadata(file);
-                if (State.currentFile !== file) return;
+                if (State.currentFile !== file || paneMovedOn() || State.originalMetadata[field] !== known) return;
                 let stored = null;
                 if (this.isStandardField(field)) {
                     const key = field.toLowerCase();
@@ -2514,6 +2675,9 @@
                 }
             }
             
+            const file = State.currentFile;
+            const paneMovedOn = this.paneWatch();
+            
             try {
                 // Determine the next field to focus BEFORE deletion
                 const nextFieldElement = this.findNextField(fieldId);
@@ -2532,9 +2696,12 @@
                     focusTargetIsNewFieldHeader = true;
                 }
                 
-                const result = await API.deleteMetadataField(State.currentFile, fieldId);
+                const result = await API.deleteMetadataField(file, fieldId);
                 
-                if (result.status === 'success') {
+                if (paneMovedOn()) {
+                    // The field that was deleted is not one of the pane as it is now
+                    this.writeAnsweredLate(result.status === 'success' ? null : this.lateFailure('delete', file, result.error));
+                } else if (result.status === 'success') {
                     // Get field display name for success message
                     let fieldName = fieldId;
                     const fieldInfo = dynamicFields.get(fieldId);
@@ -2624,7 +2791,9 @@
             } catch (error) {
                 console.error('Error deleting field:', error);
                 // error.message is the server's reason ("Permission denied", "Field not found", ...)
-                UIUtils.showStatus(error.message || 'Failed to delete field', 'error');
+                UIUtils.showStatus(paneMovedOn()
+                    ? this.lateFailure('delete', file, error.message)
+                    : (error.message || 'Failed to delete field'), 'error');
             }
         },
 
@@ -2692,6 +2861,8 @@
                 }
             }
             
+            const paneMovedOn = this.paneWatch();
+            
             try {
                 const result = selection
                     ? await API.deleteFieldFromFiles(targets, fieldId)
@@ -2705,8 +2876,6 @@
                 }
                 
                 if (result.status === 'success' || result.status === 'partial') {
-                    if (selection) this.noteSelectionOutcome('Deleted the field from', result);
-                    
                     // Show success checkmark briefly
                     if (deleteBtn) {
                         deleteBtn.innerHTML = '<span class="status-icon success">✓</span>';
@@ -2725,7 +2894,16 @@
                     
                     UIUtils.showStatus(message, result.status === 'partial' ? 'warning' : 'success');
                     
-                    setTimeout(() => {
+                    const showOutcome = () => {
+                        // The pane was loaded anew meanwhile: it is not read again, which would
+                        // drop what has been typed into another file since. That some files
+                        // failed is said here; a note above the fields would be another selection's.
+                        if (paneMovedOn()) {
+                            this.writeAnsweredLate(this.partialFailure('Deleted the field from', result), true);
+                            return;
+                        }
+                        if (selection) this.noteSelectionOutcome('Deleted the field from', result);
+                        
                         // Save the current focused pane before reloading
                         const currentFocusedPane = State.focusedPane;
                         
@@ -2734,9 +2912,13 @@
                         if (loadHistoryCallback) {
                             loadHistoryCallback();
                         }
+                        const reloadedPaneMovedOn = this.paneWatch();
                         
                         // Restore focus after reload completes
                         setTimeout(() => {
+                            // Not into a pane loaded since
+                            if (reloadedPaneMovedOn()) return;
+                            
                             // Restore the focused pane state
                             State.focusedPane = currentFocusedPane;
                             
@@ -2762,7 +2944,10 @@
                                 }
                             }
                         }, 100);
-                    }, 1000);
+                    };
+                    // At once if the pane has moved on already, else when the checkmark has been seen
+                    if (paneMovedOn()) showOutcome();
+                    else setTimeout(showOutcome, 1000);
                     
                 } else {
                     throw new Error(result.error || 'Failed to delete field from folder');

@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from flask import Flask, jsonify, request, render_template, send_file, Response
+from flask import Flask, jsonify, request, render_template, send_file, send_from_directory, abort, g, Response
 import json
 import os
 import logging
@@ -75,8 +75,13 @@ from core.album_art.manager import (
 from core.album_art.fetcher import fetch_image_as_data_url, ImageFetchError
 from core.batch.processor import process_files, find_folder_files, list_folder_audio_files
 from core.metadata.field_identity import STANDARD_FIELDS, TAG_FAMILIES, custom_name, resolve_field
+from core.static_assets import (
+    STATIC_DIR, IMMUTABLE_CACHE_CONTROL, COMPRESSIBLE_TYPES, MIN_COMPRESS_BYTES,
+    get_asset, asset_version, gzip_answer
+)
 
-app = Flask(__name__)
+# The files under static/ are served by static_file() below, not by Flask's own route
+app = Flask(__name__, static_folder=None)
 
 # Configure for reverse proxy
 # This ensures Flask correctly interprets headers set by the reverse proxy
@@ -121,12 +126,99 @@ def add_security_headers(response):
     )
     response.headers['Content-Security-Policy'] = csp
     
-    # Cache-control headers for JSON responses
-    if response.mimetype == 'application/json':
+    # Cache-control headers for JSON responses (not for a JSON file under static/,
+    # which static_file() has given its own)
+    if response.mimetype == 'application/json' and request.endpoint != 'static':
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
         response.headers['Pragma'] = 'no-cache'
         response.headers['Expires'] = '0'
     
+    return response
+
+def accepts_gzip():
+    """Whether the client of this request takes gzip"""
+    return request.accept_encodings.quality('gzip') > 0
+
+@app.after_request
+def compress_answer(response):
+    """
+    Send JSON and the page compressed to a client that takes gzip. Left as they are:
+    audio and anything else sent from a file or as a stream, parts of a file (206),
+    answers without a body and short ones. Static files are compressed by static_file().
+    """
+    if (response.direct_passthrough or response.is_streamed
+            or response.status_code in (204, 206, 304)
+            or 'Content-Encoding' in response.headers
+            or response.mimetype not in COMPRESSIBLE_TYPES):
+        return response
+    
+    data = response.get_data()
+    if len(data) < MIN_COMPRESS_BYTES:
+        return response
+    
+    # The answer depends on what the client takes: a cache in between must know
+    response.vary.add('Accept-Encoding')
+    if accepts_gzip():
+        # A route whose answer is mostly a picture says so (g.carries_picture)
+        response.set_data(gzip_answer(data, g.get('carries_picture', False)))
+        response.headers['Content-Encoding'] = 'gzip'
+    return response
+
+def conditional_gzip(response, tag):
+    """
+    make_conditional() for an answer whose ETag is `tag` with "-gzip" added. Also
+    answers 304 to a request that names the tag without the addition: Caddy with
+    `encode` takes "-gzip" off the If-None-Match of every request it passes on (it
+    adds such endings to ETags itself), and without this the page behind it would be
+    sent whole on every load. What the browser has is this version either way.
+    """
+    response.make_conditional(request)
+    if (response.status_code == 200 and request.method in ('GET', 'HEAD')
+            and request.if_none_match.contains_weak(tag)):
+        response.status_code = 304
+        response.set_data(b'')
+    return response
+
+@app.url_defaults
+def add_static_version(endpoint, values):
+    """url_for('static', filename=...) names a file together with the version of its contents (?v=...)"""
+    if endpoint == 'static' and 'filename' in values and 'v' not in values:
+        version = asset_version(values['filename'])
+        if version:
+            values['v'] = version
+
+@app.route('/static/<path:filename>', endpoint='static')
+def static_file(filename):
+    """
+    A file under static/. Asked for with the version of its contents (as every address
+    in the page is), it may be kept for a year without asking again; its address
+    changes when its contents do. Asked for without a version or with another one
+    (an address typed by hand, the icons named in manifest.json, a page from before
+    the file changed), it is to be checked on every use, and a 304 is the answer
+    while it is unchanged. Scripts, the stylesheet and other text are sent gzipped.
+    """
+    gzip_wanted = accepts_gzip()
+    asset = get_asset(filename, with_gzip=gzip_wanted)
+    if asset is None:
+        abort(404)
+    
+    if asset.compressible and gzip_wanted:
+        response = Response(asset.gzipped, mimetype=asset.mimetype)
+        response.headers['Content-Encoding'] = 'gzip'
+        # Not the tag of the uncompressed file: the bytes differ
+        response.set_etag(f'{asset.version}-gzip')
+        conditional_gzip(response, asset.version)
+    else:
+        # With the version as its tag from the start, so that the conditions of the
+        # request (If-None-Match, If-Range, ...) are judged once and against that tag
+        response = send_from_directory(STATIC_DIR, filename, etag=asset.version)
+    
+    if asset.compressible:
+        response.vary.add('Accept-Encoding')
+    if request.args.get('v') == asset.version:
+        response.headers['Cache-Control'] = IMMUTABLE_CACHE_CONTROL
+    else:
+        response.headers['Cache-Control'] = 'no-cache'
     return response
 
 # =============
@@ -153,8 +245,19 @@ def sanitize_log_data(data):
 
 @app.route('/')
 def index():
-    return render_template('index.html', version=VERSION, max_selected_files=MAX_SELECTED_FILES,
+    html = render_template('index.html', version=VERSION, max_selected_files=MAX_SELECTED_FILES,
                            max_recursive_files=MAX_RECURSIVE_FILES, max_art_bytes=MAX_ART_BYTES)
+    # The page is checked on every load and is the same until the app or one of its
+    # static files changes (it names them by version): a reload is answered with 304
+    response = Response(html, mimetype='text/html')
+    response.headers['Cache-Control'] = 'no-cache'
+    tag = hashlib.sha256(html.encode('utf-8')).hexdigest()[:16]
+    response.vary.add('Accept-Encoding')
+    if accepts_gzip():
+        response.set_etag(f'{tag}-gzip')
+        return conditional_gzip(response, tag)
+    response.set_etag(tag)
+    return response.make_conditional(request)
 
 @app.route('/health')
 def health_check():
@@ -680,6 +783,7 @@ def get_metadata(filename):
         # The album art is sent once: base64 of an image is large, and the page reads it here
         response_data['hasArt'] = bool(art)
         response_data['art'] = art
+        g.carries_picture = bool(art)
         
         return jsonify(response_data)
         
@@ -1028,6 +1132,7 @@ def image_from_url():
     
     try:
         image_data = fetch_image_as_data_url(url)
+        g.carries_picture = True
         return jsonify({'status': 'success', 'image_data': image_data})
     except ImageFetchError as e:
         return jsonify({'status': 'error', 'error': str(e)}), 400
@@ -1504,6 +1609,7 @@ def metadata_summary():
         }
         if errors:
             payload['errors'] = errors
+        g.carries_picture = bool(payload['art']['image'])
         return payload, 200
     
     return answer_for_files(operation, "summarising files")

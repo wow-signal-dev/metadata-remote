@@ -2,7 +2,7 @@
 
 ## Overview
 
-Metadata Remote's JavaScript code has a modular architecture. It consists of 27 specialized modules coordinated by a central application controller (`app.js`), providing clean separation of concerns and maintainability. There is no build step and no framework: each module is a plain script loaded by `templates/index.html`.
+Metadata Remote's JavaScript code has a modular architecture. It consists of 28 specialized modules coordinated by a central application controller (`app.js`), providing clean separation of concerns and maintainability. There is no build step and no framework: each module is a plain script loaded by `templates/index.html`. The server names every script, the stylesheet and the icons with a hash of the file's contents (`url_for('static', ...)` gives `/static/js/app.js?v=...`), so a browser keeps a file until it changes and fetches a changed one at the next page load: nothing has to be renamed or rebuilt after an edit (`core/static_assets.py`).
 
 ## Architecture Diagram
 
@@ -32,6 +32,7 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 27 
 └──────────────────┘              │ • pane-resize    │
                                   │ • theme-toggle   │
                                   │ • mobile         │
+                                  │ • whats-new      │
                                   └──────────────────┘
                                            │
     ┌──────────────┬───────────────┬───────┴────────┬──────────────────┐
@@ -39,10 +40,10 @@ Metadata Remote's JavaScript code has a modular architecture. It consists of 27 
 ┌─────────┐  ┌──────────────┐  ┌──────────┐  ┌────────────────────┐  ┌─────────┐
 │ Audio   │  │ Navigation   │  │  Files   │  │  Metadata          │  │ History │
 ├─────────┤  ├──────────────┤  ├──────────┤  ├────────────────────┤  ├─────────┤
-│ player  │  │ • tree       │  │ manager  │  │ • editor           │  │ manager │
-└─────────┘  │ • keyboard   │  └──────────┘  │ • album-art        │  └─────────┘
-             │ • router     │                │ • inference        │
-             │ • state-     │                │ • transition-      │
+│ player, │  │ • tree       │  │ manager  │  │ • editor           │  │ manager │
+│ playing-│  │ • keyboard   │  └──────────┘  │ • album-art        │  └─────────┘
+│ bar     │  │ • router     │                │ • inference        │
+└─────────┘  │ • state-     │                │ • transition-      │
              │   machine    │                │   controller       │
              │ • focus-     │                │ • field-edit-modal │
              │   manager    │                └────────────────────┘
@@ -158,7 +159,7 @@ Where a module only needs to announce something, it dispatches a custom DOM even
 - **button-status.js**: Animated button state feedback (processing, success, error)
 - **utilities.js**: Format detection, status messages, form management
 - **pane-resize.js**: Draggable dividers for resizing panels and the history panel
-- **theme-toggle.js**: Theme switch, `data-theme` attribute, logo swap, Alt+T shortcut
+- **theme-toggle.js**: Theme switch, `data-theme` attribute, logo swap (the two logo addresses come from the page, `data-logo-dark` and `data-logo-light` on `#app-logo`, so that they carry the files' versions), Alt+T shortcut
 - **whats-new.js**: The What's New dialog. Its text is in `templates/index.html` (`#whats-new-box`) and the release it describes is that element's `data-release` ("major.minor"). On load the dialog opens when `localStorage` key `metadataRemote.whatsNewSeen` is missing or older than `data-release`; closing it stores `data-release`. A patch release leaves `data-release` alone, so nothing is shown. While it is open, a `keydown` listener on `window` (capture phase) keeps every key from the app's handlers. For a release with changes worth telling, replace the title, the list and the link in the template and set `data-release`
 - **mobile.js**: Owns `body[data-mobile-pane]` (the pane shown on screens up to 768px wide), the bottom tab bar, drill-down taps, browser Back navigation, long-press folder rename, first-tap field editing and on-screen keyboard awareness. The layout itself is CSS (`static/css/main.css`, block "Mobile & touch optimization")
 
@@ -170,17 +171,17 @@ Where a module only needs to announce something, it dispatches a custom DOM even
 - **contexts/**: Per-area keyboard behaviour (panes, header, lists, form)
 
 ### File Management
-- **files/manager.js**: File listing, metadata loading, filename editing, filtering. `refreshFiles()` reads the list shown again without clearing anything and `applyRefreshedFiles()` merges it (scroll position, selection, focus and playback stay)
+- **files/manager.js**: File listing, metadata loading, filename editing, filtering. `refreshFiles()` reads the list shown again without clearing anything and `applyRefreshedFiles()` merges it (scroll position, selection, focus and playback stay). `loadFile()` and `loadSelection()` load a file or a selection into the metadata pane; see "Loading Into the Metadata Pane" below
 
 ### Metadata Modules
-- **editor.js**: Field rendering and editing, field creation and deletion, batch operations, save/reset
-- **album-art.js**: Image upload, deletion, batch application
+- **editor.js**: Field rendering and editing, field creation and deletion, batch operations, save/reset. Holds the test for answers that come late (`paneWatch()`, `writeAnsweredLate()`, `lateFailure()`; see "Answers That Come Late" below)
+- **album-art.js**: Image upload, deletion, batch application. After a write has hidden the button that was pressed, `focusUploadIfKeyboardIsAdrift()` gives the keyboard to "Upload", but only if the keyboard is nowhere or on an album art button that is hidden or switched off by then
 - **inference.js**: Smart suggestions based on filename/folder analysis
 - **transition-controller.js**: Moves a field between inline input and modal editor as its length crosses the threshold
-- **field-edit-modal.js**: The modal editor for long field content
+- **field-edit-modal.js**: The modal editor for long field content. 200 ms after it closes, `close()` gives the keyboard back to the field's button, but only from where the editor left it (inside its own box, or nowhere): if the user has clicked into another box by then, the keyboard stays there. After an apply was stored (`applied`), closing the editor by hand puts nothing back: the pane already holds the saved text. The editor closes itself a moment after an apply through `closeIfStill()`, which leaves an editor opened since alone (`openCount`)
 
 ### History Management
-- **history/manager.js**: Action tracking, undo/redo operations, history panel UI
+- **history/manager.js**: Action tracking, undo/redo operations, history panel UI. `undoAction()` and `redoAction()` take the selected action's id before their first request, so a row clicked meanwhile does not get the undo or redo. What was opened while the undo or redo ran stays: `reloadShown()` reads the pane again only if it was not loaded anew since the request, and another folder chosen meanwhile stays listed. An open file that is not in the list shown is read again if the action changed it
 
 ## Communication Flow
 
@@ -294,8 +295,24 @@ static/
 - Should be minimal wrappers that delegate to module methods
 - Defined at the bottom of app.js
 
+### Loading Into the Metadata Pane
+- **When a load starts** (`loadNowOrAfterKeyRepeat()` in `app.js`): a click or a single key press loads the folder or file at once. While a key is held down, the first row it chooses loads at once and further rows wait until the key has rested on one for 150 ms. "Held down" is judged by `keydown` and `keyup` listeners in `app.js`, not by the key repeat handler: a keyboard sends a new `keydown` for every repeat. A click that adds files to a selection reads it at once; every other change of a selection (Shift+Arrow, Ctrl+A, "Select all", a file taken out) waits until it has rested for 300 ms.
+- **Only the last load counts**: every load into the pane, also one that fails, raises `State.loadFileRequestId`, and an answer with an older number is dropped. The request left behind is aborted. That spares the download only: the server handles one request at a time and still does the work, so the page must not ask for every row passed.
+- **The fields shown before stay for up to 150 ms**, so that the pane does not blink; then the loading indicator takes their place. `State.currentFile` is already the new file in that time, so the fields of another file are made `inert` (`#metadata-content-wrapper`): they take no click, key or focus, and nothing of the old file can be written to the new one. A browser without `inert` (`INERT_SUPPORTED` in `files/manager.js`; before Chrome 102, Firefox 112, Safari 15.5) shows the loading indicator at once instead.
+- **A load that fails** leaves no file open: the pane shows "Select a file to edit its metadata" and the row stays selected; a click on it tries again.
+
+### Answers That Come Late
+The user can open another file while a request is under way, so code after an `await` must not assume that the pane still shows what it showed before.
+- **Take what you need before the request**: the path, the action's id, the image that is sent. Do not read `State.currentFile` or `State.selectedHistoryAction` again afterwards.
+- **A write to the open file, its folder or its album art** takes `const paneMovedOn = Editor.paneWatch()` before its request. If `paneMovedOn()` is true when the answer comes, the pane has been loaded anew, and nothing of the pane or of the stored values in `State` is touched: call `Editor.writeAnsweredLate()`, which reads the history again, or `Editor.writeAnsweredLate(Editor.lateFailure(kind, target, reason))`, which shows an error that names the file. Ask again in timers that touch the pane after the answer, and after every further `await`. Undo and redo use the same test (`history/manager.js`). The long-field editor does the same in `storedAfterPaneMovedOn()` and `failedAfterPaneMovedOn()`. `createNewField()` does not use it: it ends by reading whatever the pane shows again.
+- **A write to several files** can fail for some of them, and the button that would say so may be another file's by the time the answer comes. Pass what `Editor.partialFailure(verb, result)` returns to `writeAnsweredLate(failure, true)`: it reads the history again and shows the error box. Take `selectionLabel()` before the request; afterwards it counts another selection.
+- **A new name for the file is not a new load**: the pane still holds what was written, so the answer to a write is taken.
+- **A read** is stricter. "Reset" (`resetForm()`) drops its answer also when the file got another name meanwhile, and `refreshStoredField()` also when the field was saved again.
+- **An image that comes while a write waits** ("Upload" and "From URL" can deliver one) was not sent. `save()`, `saveSelection()` and `saveAlbumArt()` compare `State.pendingAlbumArt` with the image they sent, `deleteAlbumArt()`, `applyArtToFolder()` and `writeArtToSelection()` with the one that was waiting when they were pressed; another image goes on waiting, shown with its buttons. (The last two switch "Upload" and "From URL" off while they run, but an image asked for before can still arrive: "Cancel" closes the address field and leaves the fetch running.)
+- **An image that comes after the pane was loaded anew** is dropped: `handleArtUpload()` and `submitArtUrl()` take `paneWatch()` when they start to read or fetch it. A load does not look for an image that arrived while it was under way, so one that was kept would wait unseen and be written by the next "Save all fields".
+
 ### Performance Considerations
-- File loading is debounced (300ms) during keyboard navigation
+- When a file or folder is loaded: see "Loading Into the Metadata Pane"
 - Keyboard repeat has custom implementation for smooth scrolling
 - Inference requests are cancellable to prevent race conditions
 
@@ -319,5 +336,5 @@ The application uses vanilla JavaScript with no framework dependencies, requirin
 - Fetch API for HTTP requests
 - Flexbox and CSS Grid for layout, CSS custom properties for theming
 - Pointer Events for divider dragging
-- Optional, used when available: `visualViewport` (on-screen keyboard detection), `dvh` units, `env(safe-area-inset-*)`, `navigator.vibrate`
+- Optional, used when available: `inert` (see "Loading Into the Metadata Pane"), `visualViewport` (on-screen keyboard detection), `dvh` units, `env(safe-area-inset-*)`, `navigator.vibrate`
 - No polyfills are currently included

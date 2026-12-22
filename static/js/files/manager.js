@@ -46,9 +46,15 @@
     // indicator takes their place, so that the pane does not blink at every file.
     const LOADING_INDICATOR_DELAY = 150;
     let loadingIndicatorTimer = null;
+    // While they stay, the fields of another file are made inert (see loadFile). A browser
+    // too old for that (before Chrome 102, Firefox 112, Safari 15.5) does not keep them:
+    // there the loading indicator takes their place at once, as it did before 1.4.0.
+    const INERT_SUPPORTED = 'inert' in HTMLElement.prototype;
     
     // The request of the metadata pane and of the file list that is under way: given up
-    // when another one is started, so that the server does not answer for rows left behind
+    // when another one is started. That spares the download of an answer nobody waits
+    // for. The server cannot see it and still does the work for a row left behind (it
+    // takes one request at a time), so the page must not ask for every row passed.
     let paneRequest = null;
     let listRequest = null;
     
@@ -845,7 +851,15 @@
                 controls.classList.remove('visible');
             });
             
-            if (fileShown) {
+            // The fields on screen belong to another file than the one writes now go to
+            // (State.currentFile): until the answer is there they take no click, key or
+            // focus, whatever switches the buttons of the page on meanwhile. Where the
+            // browser cannot do that, they do not stay.
+            const fieldsOfAnotherFile = fileShown && State.metadata.file_path !== filepath;
+            if (fileShown && (INERT_SUPPORTED || !fieldsOfAnotherFile)) {
+                if (fieldsOfAnotherFile) {
+                    wrapper.inert = true;
+                }
                 loadingIndicatorTimer = setTimeout(() => {
                     loadingIndicatorTimer = null;
                     if (requestId === State.loadFileRequestId) showLoading();
@@ -904,7 +918,8 @@
                 
                 // Hide loading indicator and show content
                 document.getElementById('metadata-loading-indicator').style.display = 'none';
-                document.getElementById('metadata-content-wrapper').style.display = '';
+                wrapper.inert = false;
+                wrapper.style.display = '';
                 
                 // Handle format limitations
                 const formatLimitations = data.formatLimitations || {};
@@ -996,12 +1011,21 @@
                 if (requestId === State.loadFileRequestId) {
                     console.error('Error loading metadata:', err);
                     this.cancelLoadingIndicator();
-                    UIUtils.showStatus('Error loading metadata', 'error');
-                    UIUtils.setFormEnabled(true, true);
-                    
-                    // Hide loading indicator on error
+                    // The pane still holds the fields of the file shown before. No file is
+                    // open now: the pane goes back to "Select a file", so that nothing of
+                    // that file can be written to this one. The row stays selected; a click
+                    // on it tries again.
+                    State.currentFile = null;
+                    State.originalFilename = '';
+                    State.metadata = null;
+                    State.originalMetadata = {};
                     document.getElementById('metadata-loading-indicator').style.display = 'none';
-                    document.getElementById('metadata-content-wrapper').style.display = '';
+                    wrapper.inert = false;
+                    wrapper.style.display = '';
+                    document.getElementById('metadata-section').style.display = 'none';
+                    document.getElementById('no-file-message').style.display = '';
+                    UIUtils.setFormEnabled(true, true);
+                    UIUtils.showStatus('Error loading metadata', 'error');
                 }
             }
         },
@@ -1103,6 +1127,7 @@
             this.setLoadingText(`Reading ${count} files…`);
             document.getElementById('metadata-loading-indicator').style.display = 'flex';
             wrapper.style.display = 'none';
+            wrapper.inert = false;
             wrapper.classList.remove('selection-refused');
             
             window.MetadataRemote.UI.ButtonStatus.clearAllButtonStatuses();
@@ -1245,21 +1270,28 @@
             UIUtils.setFormEnabled(false);
             showButtonStatus(button, 'Renaming...', 'processing');
             
+            // Another file may be opened before the answer is there
+            const oldPath = State.currentFile;
             try {
-                const result = await API.renameFile(State.currentFile, newName);
+                const result = await API.renameFile(oldPath, newName);
                 
                 if (result.status === 'success') {
                     // The server may have changed the name (it appends the extension
                     // when it was left out), so take the final name from its answer
                     const finalName = result.newPath.split('/').pop();
                     // The selection is kept by path: it follows the new name
-                    const oldPath = State.currentFile;
                     State.selectedFiles = State.selectedFiles.map(path => path === oldPath ? result.newPath : path);
                     if (State.selectionAnchor === oldPath) State.selectionAnchor = result.newPath;
-                    State.currentFile = result.newPath;
-                    State.originalFilename = finalName;
-                    document.getElementById('current-filename').textContent = finalName;
-                    document.getElementById('filename-input').value = finalName;
+                    // The pane follows too, unless it has gone on to another file
+                    if (State.currentFile === oldPath) {
+                        State.currentFile = result.newPath;
+                        State.originalFilename = finalName;
+                        if (State.metadata && State.metadata.file_path === oldPath) {
+                            State.metadata.file_path = result.newPath;
+                        }
+                        document.getElementById('current-filename').textContent = finalName;
+                        document.getElementById('filename-input').value = finalName;
+                    }
                     showButtonStatus(button, 'Renamed!', 'success', 800);
                     loadFilesCallback(State.currentPath);
                     loadHistoryCallback();

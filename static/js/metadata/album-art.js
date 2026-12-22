@@ -50,43 +50,6 @@
         },
         
         /**
-         * Calculate image metadata from an image element or data URL
-         * @param {string} imageSrc - The image source (data URL or base64)
-         * @returns {Promise<Object>} - Object with width, height, size, and format
-         */
-        async calculateImageMetadata(imageSrc) {
-            return new Promise((resolve) => {
-                const img = new Image();
-                img.onload = function() {
-                    const metadata = {
-                        width: this.naturalWidth || 0,
-                        height: this.naturalHeight || 0,
-                        size: 0,
-                        format: 'Unknown'
-                    };
-                    
-                    // Calculate size and format from data URL
-                    if (imageSrc && imageSrc.startsWith('data:')) {
-                        const matches = imageSrc.match(/data:image\/(\w+);base64,(.+)/);
-                        if (matches) {
-                            metadata.format = matches[1].toUpperCase();
-                            const base64 = matches[2];
-                            // Calculate actual file size from base64 (accounting for padding)
-                            const padding = (base64.match(/=+$/) || [''])[0].length;
-                            metadata.size = Math.floor((base64.length * 3) / 4) - padding;
-                        }
-                    }
-                    
-                    resolve(metadata);
-                };
-                img.onerror = () => {
-                    resolve({ width: 0, height: 0, size: 0, format: 'Unknown' });
-                };
-                img.src = imageSrc;
-            });
-        },
-        
-        /**
          * Format file size in human-readable format
          * @param {number} bytes - Size in bytes
          * @returns {string} - Formatted size string
@@ -163,6 +126,23 @@
             document.querySelector('.delete-art-btn').style.display = 'block';
             document.querySelector('.save-image-btn').style.display = 'block';
             document.querySelector('.apply-folder-btn').style.display = this.isSelection() ? 'none' : 'block';
+        },
+        
+        /**
+         * Give the keyboard to "Upload" after an album art write has hidden the button
+         * that was pressed, so that it does not fall to the page. Only if the keyboard
+         * is nowhere, or on an album art button that is hidden or switched off by now:
+         * someone who has clicked into a box meanwhile goes on typing there. (Until
+         * 2026-12-21 the keyboard was taken from wherever it was, and a space typed
+         * next pressed "Upload".)
+         */
+        focusUploadIfKeyboardIsAdrift() {
+            const active = document.activeElement;
+            const adrift = !active || active === document.body
+                || (active.matches('.save-image-btn, .apply-folder-btn, .delete-art-btn')
+                    && (active.disabled || active.getClientRects().length === 0));
+            const uploadBtn = document.querySelector('.upload-btn');
+            if (adrift && uploadBtn && !uploadBtn.disabled) uploadBtn.focus();
         },
         
         /**
@@ -249,8 +229,14 @@
             const file = event.target.files[0];
             if (!file) return;
             
+            // The image is for the pane as it is now. Reading a large one takes a moment:
+            // if another file is opened (or this one read again) before it is there, it is
+            // dropped. (Until 2026-12-21 it waited in the other file's pane.)
+            const paneMovedOn = window.MetadataRemote.Metadata.Editor.paneWatch();
+            
             const reader = new FileReader();
             reader.onload = (e) => {
+                if (paneMovedOn()) return;
                 State.pendingAlbumArt = e.target.result;
                 
                 const artDisplay = document.getElementById('art-display');
@@ -279,30 +265,48 @@
             setFormEnabledCallback(false);
             ButtonStatus.showButtonStatus(button, busyText, 'processing');
             
+            // The answer is for the pane as it is now (Editor.paneWatch). If the pane is
+            // loaded anew before it comes (another file, a selection), the album art
+            // shown, the image that waits to be saved and the album art buttons are that
+            // load's: nothing of the answer is put into them. Until 2026-12-21 it was,
+            // and an image chosen for the other file was dropped or shown as saved.
+            const kind = art ? 'artSave' : 'artDelete';
+            const label = Editor.selectionLabel();
+            const paneMovedOn = Editor.paneWatch();
+            // The image that waits when the request is sent, if any (see saveAlbumArt)
+            const waiting = State.pendingAlbumArt;
+            
             try {
                 const result = await API.applyArtToFiles(targets, art);
                 const outcome = UIUtils.describeFolderResult(result, art ? 'Applied to' : 'Deleted from');
                 
-                if (outcome.ok) {
+                if (paneMovedOn()) {
+                    Editor.writeAnsweredLate(outcome.ok ? Editor.partialFailure(art ? 'Applied to' : 'Deleted from', result) : Editor.lateFailure(kind, label, result.error), outcome.ok);
+                } else if (outcome.ok) {
                     ButtonStatus.showButtonStatus(button, outcome.message, outcome.type, 3000);
                     if (outcome.partial) {
                         button.title = (result.errors || []).join('\n');
                     }
-                    State.pendingAlbumArt = null;
+                    // An image fetched by its address meanwhile goes on waiting, with its buttons
+                    if (State.pendingAlbumArt === waiting) State.pendingAlbumArt = null;
                     loadHistoryCallback();
                     
                     // The album art as the files now hold it, once the status has been seen
+                    // (not that of a pane loaded in that second, nor the keyboard into it)
                     await new Promise(resolve => setTimeout(resolve, 1000));
-                    await Editor.refreshSelection([], undefined, true);
+                    if (!paneMovedOn()) await Editor.refreshSelection([], undefined, true);
                     
-                    const uploadBtn = document.querySelector('.upload-btn');
-                    if (uploadBtn && !uploadBtn.disabled) uploadBtn.focus();
+                    if (!paneMovedOn()) this.focusUploadIfKeyboardIsAdrift();
                 } else {
                     ButtonStatus.showButtonStatus(button, result.error || 'Error', 'error');
                 }
             } catch (err) {
                 console.error('Error writing album art to the selected files:', err);
-                ButtonStatus.showButtonStatus(button, Editor.describeFilesError(err, 'Error'), 'error');
+                if (paneMovedOn()) {
+                    Editor.writeAnsweredLate(Editor.lateFailure(kind, label, Editor.describeFilesError(err, '')));
+                } else {
+                    ButtonStatus.showButtonStatus(button, Editor.describeFilesError(err, 'Error'), 'error');
+                }
             }
             
             button.disabled = false;
@@ -327,31 +331,47 @@
             button.disabled = true;
             ButtonStatus.showButtonStatus(button, 'Deleting...', 'processing');
             
+            // An answer for a pane loaded anew since changes nothing in it (see writeArtToSelection)
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            const file = State.currentFile;
+            const paneMovedOn = Editor.paneWatch();
+            // The image that waits when the request is sent, if any (see saveAlbumArt)
+            const waiting = State.pendingAlbumArt;
+            
             try {
-                const result = await API.setMetadata(State.currentFile, { removeArt: true });
+                const result = await API.setMetadata(file, { removeArt: true });
                 
-                if (result.status === 'success') {
-                    State.pendingAlbumArt = null;
+                if (paneMovedOn()) {
+                    Editor.writeAnsweredLate(result.status === 'success' ? null : Editor.lateFailure('artDelete', file, result.error));
+                } else if (result.status === 'success') {
                     State.currentAlbumArt = null;
                     
-                    const artDisplay = document.getElementById('art-display');
-                    artDisplay.innerHTML = '<div class="album-art-placeholder">No album art</div>';
-                    document.querySelector('.delete-art-btn').style.display = 'none';
-                    document.querySelector('.save-image-btn').style.display = 'none';
-                    document.querySelector('.apply-folder-btn').style.display = 'none';
+                    // An image chosen while the request ran goes on waiting, shown with its buttons
+                    if (State.pendingAlbumArt === waiting) {
+                        State.pendingAlbumArt = null;
+                        
+                        const artDisplay = document.getElementById('art-display');
+                        artDisplay.innerHTML = '<div class="album-art-placeholder">No album art</div>';
+                        document.querySelector('.delete-art-btn').style.display = 'none';
+                        document.querySelector('.save-image-btn').style.display = 'none';
+                        document.querySelector('.apply-folder-btn').style.display = 'none';
+                    }
                     
                     ButtonStatus.showButtonStatus(button, 'Deleted!', 'success', 2000);
                     loadHistoryCallback();
                     
                     // Return focus to upload button
-                    const uploadBtn = document.querySelector('.upload-btn');
-                    if (uploadBtn) uploadBtn.focus();
+                    this.focusUploadIfKeyboardIsAdrift();
                 } else {
                     ButtonStatus.showButtonStatus(button, 'Error', 'error');
                 }
             } catch (err) {
                 console.error('Error deleting album art:', err);
-                ButtonStatus.showButtonStatus(button, 'Error', 'error');
+                if (paneMovedOn()) {
+                    Editor.writeAnsweredLate(Editor.lateFailure('artDelete', file, err.message));
+                } else {
+                    ButtonStatus.showButtonStatus(button, 'Error', 'error');
+                }
             }
             
             button.disabled = false;
@@ -371,21 +391,36 @@
             button.disabled = true;
             ButtonStatus.showButtonStatus(button, 'Saving...', 'processing');
             
+            // An answer for a pane loaded anew since changes nothing in it (see writeArtToSelection)
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            const file = State.currentFile;
+            const paneMovedOn = Editor.paneWatch();
+            // The image that is sent. "Upload" and "From URL" work while the request
+            // runs: an image chosen meanwhile, or in the second after the answer, is
+            // not the one that was saved. It goes on waiting, with its buttons. (Until
+            // 2026-12-21 it was taken for the saved one: shown without its buttons,
+            // and "Save all fields" did not send it.)
+            const sent = State.pendingAlbumArt;
+            
             try {
-                const result = await API.setMetadata(State.currentFile, { art: State.pendingAlbumArt });
+                const result = await API.setMetadata(file, { art: sent });
               
-                if (result.status === 'success') {
+                if (paneMovedOn()) {
+                    Editor.writeAnsweredLate(result.status === 'success' ? null : Editor.lateFailure('artSave', file, result.error));
+                } else if (result.status === 'success') {
                     ButtonStatus.showButtonStatus(button, 'Saved!', 'success');
-                    State.currentAlbumArt = State.pendingAlbumArt;
-                    State.pendingAlbumArt = null;
+                    State.currentAlbumArt = sent;
+                    if (State.pendingAlbumArt === sent) State.pendingAlbumArt = null;
                     
                     setTimeout(() => {
+                        // Not the buttons of a pane loaded in that second, nor the keyboard into it;
+                        // and not the buttons of an image chosen since
+                        if (paneMovedOn() || State.pendingAlbumArt) return;
                         document.querySelector('.save-image-btn').style.display = 'none';
                         document.querySelector('.apply-folder-btn').style.display = 'none';
                         
                         // Return focus to upload button after buttons are hidden
-                        const uploadBtn = document.querySelector('.upload-btn');
-                        if (uploadBtn) uploadBtn.focus();
+                        this.focusUploadIfKeyboardIsAdrift();
                     }, 1000);
                     
                     loadHistoryCallback();
@@ -394,7 +429,11 @@
                 }
             } catch (err) {
                 console.error('Error saving album art:', err);
-                ButtonStatus.showButtonStatus(button, 'Error', 'error');
+                if (paneMovedOn()) {
+                    Editor.writeAnsweredLate(Editor.lateFailure('artSave', file, err.message));
+                } else {
+                    ButtonStatus.showButtonStatus(button, 'Error', 'error');
+                }
             }
             
             button.disabled = false;
@@ -419,29 +458,41 @@
                 return;
             }
             
-            const folderPath = window.MetadataRemote.Metadata.Editor.openFileFolder();
+            const Editor = window.MetadataRemote.Metadata.Editor;
+            const folderPath = Editor.openFileFolder();
             
             button.disabled = true;
             setFormEnabledCallback(false);
             ButtonStatus.showButtonStatus(button, 'Applying...', 'processing');
             
+            // An answer for a pane loaded anew since changes nothing in it (see writeArtToSelection)
+            const openFile = State.currentFile;
+            const paneMovedOn = Editor.paneWatch();
+            // The image that waits when the request is sent, if any (see saveAlbumArt). One
+            // asked for by its address before can still come while the folder is written.
+            const waiting = State.pendingAlbumArt;
+            
             try {
                 const result = await API.applyArtToFolder(folderPath, artToApply);
                 const outcome = UIUtils.describeFolderResult(result);
 
-                if (outcome.ok) {
+                if (paneMovedOn()) {
+                    Editor.writeAnsweredLate(outcome.ok ? Editor.partialFailure('Applied to', result) : Editor.lateFailure('artFolder', openFile, result.error), outcome.ok);
+                } else if (outcome.ok) {
                     ButtonStatus.showButtonStatus(button, outcome.message, outcome.type, 3000);
                     
-                    if (State.pendingAlbumArt) {
-                        State.currentAlbumArt = State.pendingAlbumArt;
-                        State.pendingAlbumArt = null;
+                    if (waiting) {
+                        State.currentAlbumArt = waiting;
+                        if (State.pendingAlbumArt === waiting) State.pendingAlbumArt = null;
                         setTimeout(() => {
+                            // Not the buttons of a pane loaded in that second, nor the keyboard into it;
+                            // and not the buttons of an image chosen since (see saveAlbumArt)
+                            if (paneMovedOn() || State.pendingAlbumArt) return;
                             document.querySelector('.save-image-btn').style.display = 'none';
                             document.querySelector('.apply-folder-btn').style.display = 'none';
                             
                             // Return focus to upload button after buttons are hidden
-                            const uploadBtn = document.querySelector('.upload-btn');
-                            if (uploadBtn) uploadBtn.focus();
+                            this.focusUploadIfKeyboardIsAdrift();
                         }, 1000);
                     }
                     
@@ -457,7 +508,11 @@
                 }
             } catch (err) {
                 console.error('Error applying album art to folder:', err);
-                ButtonStatus.showButtonStatus(button, err.message || 'Error', 'error');
+                if (paneMovedOn()) {
+                    Editor.writeAnsweredLate(Editor.lateFailure('artFolder', openFile, err.message));
+                } else {
+                    ButtonStatus.showButtonStatus(button, err.message || 'Error', 'error');
+                }
             }
             
             button.disabled = false;
@@ -560,7 +615,7 @@
             }
             
             const Editor = window.MetadataRemote.Metadata.Editor;
-            const shownAtStart = Editor.targetKey();
+            const paneMovedOn = Editor.paneWatch();
             this.setArtUrlMessage('');
             button.disabled = true;
             input.disabled = true;
@@ -578,8 +633,12 @@
                 failure = err.message || 'The image could not be fetched';
             }
             
-            // Another file or selection was opened while the image was on its way: it is not meant for that
-            if (Editor.targetKey() !== shownAtStart) return;
+            // The pane was loaded anew while the image was on its way (another file, a
+            // selection, the same file again): the image is dropped. (Until 2026-12-21 one
+            // that came while the same file was being read was kept: the file's own album
+            // art was drawn over it, and the next "Save all fields" wrote it unseen.) The
+            // address field is closed by the load.
+            if (paneMovedOn()) return;
             
             ButtonStatus.clearButtonStatus(button);
             button.disabled = false;

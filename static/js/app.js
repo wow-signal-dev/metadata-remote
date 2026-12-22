@@ -49,6 +49,11 @@ const HistoryManager = window.MetadataRemote.History.Manager;
 // Main Application Coordinator
 // =============================
 const AudioMetadataEditor = {
+    // Whether a key is down, and how many rows were chosen for loading since it went
+    // down (see loadNowOrAfterKeyRepeat)
+    keyIsDown: false,
+    rowsChosenByKeyPress: 0,
+
     /**
      * Initialize the entire application
      * Sets up all modules with proper callbacks and initializes UI
@@ -56,6 +61,17 @@ const AudioMetadataEditor = {
     init() {
         // Reset state to ensure clean start
         State.reset();
+        
+        // A key that is held down sends keydown again and again: only the first one counts
+        document.addEventListener('keydown', () => {
+            if (!this.keyIsDown) {
+                this.keyIsDown = true;
+                this.rowsChosenByKeyPress = 0;
+            }
+        }, true);
+        const keyReleased = () => { this.keyIsDown = false; };
+        document.addEventListener('keyup', keyReleased, true);
+        window.addEventListener('blur', keyReleased);
         
         // Initialize all modules with their required callbacks
         this.initializeModules();
@@ -294,16 +310,18 @@ const AudioMetadataEditor = {
     /**
      * Start a load for the row that was just chosen. A click or a single key press
      * loads at once (a load that is under way for another row is given up, see
-     * Files.Manager). While an arrow key is held down the rows go by many times a
-     * second: then the load waits until the key has rested on a row for a moment.
+     * Files.Manager). While a key is held down the rows go by many times a second:
+     * then the load waits until the key has rested on a row for a moment.
+     * "Held down": a key is down and has chosen a row before without being released.
+     * (The key repeat handler cannot tell: a keyboard sends a new keydown for every
+     * repeat, which the handler takes for a new press.) The server reads every file
+     * it is asked for, also one the page has given up.
      * @param {Function} load - Starts the load
      * @param {number} [wait] - Milliseconds to wait in any case (0: load at once)
      */
     loadNowOrAfterKeyRepeat(load, wait = 0) {
         State.loadFileDebounceTimer = null;
-        const keyRepeat = window.MetadataRemote.Navigation.keyRepeatHandler;
-        // isRepeating is a property here: the handler's field of that name hides its method
-        const repeating = !!keyRepeat && keyRepeat.isRepeating === true;
+        const repeating = this.keyIsDown && this.rowsChosenByKeyPress++ > 0;
         if (wait > 0 || repeating) {
             State.loadFileDebounceTimer = setTimeout(() => {
                 State.loadFileDebounceTimer = null;

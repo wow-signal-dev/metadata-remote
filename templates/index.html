@@ -47,7 +47,7 @@
         </div>
         <h1 style="margin: 0; padding: 0; display: flex; align-items: center; justify-content: center; height: 1.5rem;">
             <a href="https://www.thelifeyoucansave.org" target="_blank" rel="noopener noreferrer" style="display: inline;">
-                <img id="app-logo" src="{{ url_for('static', filename='mdrm-logo-dark-theme.png') }}" alt="metadata remote" style="height: 1rem; width: auto;">
+                <img id="app-logo" src="{{ url_for('static', filename='mdrm-logo-dark-theme.png') }}" data-logo-dark="{{ url_for('static', filename='mdrm-logo-dark-theme.png') }}" data-logo-light="{{ url_for('static', filename='mdrm-logo-light-theme.png') }}" alt="metadata remote" style="height: 1rem; width: auto;">
             </a>
         </h1>
         <button class="help-button" id="help-button" title="Show keyboard shortcuts" tabindex="0"><b>?</b></button>
@@ -585,6 +585,8 @@
             <li><strong>Playing bar.</strong> A file keeps playing while you work, with a scrubber and volume. Space pauses and resumes; ← and → move 5 seconds.</li>
             <li><strong>Album art from a URL.</strong> The new "From URL" button fetches an image from a web address.</li>
             <li><strong>Library changes show up by themselves.</strong> Files and folders changed outside Metadata Remote appear when you return to its tab or window, with no reload. The 🔄 button in the Folders header refreshes at once.</li>
+            <li><strong>Faster.</strong> Folders and files open at once, also with the arrow keys, and reloading the page is quicker.</li>
+            <li><strong>Folders start with the newest at the top.</strong> The sort you choose for each pane is now remembered.</li>
         </ul>
 
         <div class="whats-new-actions">

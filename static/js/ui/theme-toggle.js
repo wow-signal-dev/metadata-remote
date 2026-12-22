@@ -114,13 +114,18 @@
                 this.checkboxElement.setAttribute('aria-checked', 'false');
             }
             
-            // Update logo
+            // Update logo. The page gives the addresses of both logos, each with the
+            // version of its file (data-logo-dark, data-logo-light), so that the browser
+            // can keep them; the plain addresses are for a page without them.
             const logo = document.getElementById('app-logo');
             if (logo) {
                 const logoPath = this.currentTheme === this.LIGHT_THEME ? 
-                    '/static/mdrm-logo-light-theme.png' : 
-                    '/static/mdrm-logo-dark-theme.png';
-                logo.src = logoPath;
+                    (logo.dataset.logoLight || '/static/mdrm-logo-light-theme.png') : 
+                    (logo.dataset.logoDark || '/static/mdrm-logo-dark-theme.png');
+                // Set only when it differs, or the browser would load the logo again
+                if (logo.getAttribute('src') !== logoPath) {
+                    logo.src = logoPath;
+                }
             }
             
             // Update state
