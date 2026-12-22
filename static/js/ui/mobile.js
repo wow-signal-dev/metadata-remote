@@ -41,6 +41,8 @@
     const PANES = ['folders', 'files', 'metadata'];
     const LONG_PRESS_MS = 550;
     const LONG_PRESS_MOVE_TOLERANCE = 10;
+    // How long after a change of focus the layout stays as it is, so that a tap can finish
+    const FOCUS_SETTLE_MS = 300;
     const mobileLayout = window.matchMedia('(max-width: 768px)');
 
     // Folder the user tapped last, waiting for its file list to arrive
@@ -329,7 +331,12 @@
 
         /**
          * Flag the body while the on-screen keyboard is open so the CSS can
-         * give the space of the tab bar back to the form
+         * give the space of the tab bar back to the form.
+         *
+         * A tap on a button takes the focus from the field between its mousedown
+         * and its click. If the tab bar came back at that moment, the button could
+         * move from under the finger and the click would miss it: when the focus
+         * moves, the flag is looked at again only after the tap is over.
          */
         setupKeyboardAwareness() {
             const viewport = window.visualViewport;
@@ -356,9 +363,15 @@
                 document.body.classList.toggle('keyboard-open', keyboardOpen);
             };
 
+            let focusTimer = null;
+            const updateAfterTap = () => {
+                clearTimeout(focusTimer);
+                focusTimer = setTimeout(update, FOCUS_SETTLE_MS);
+            };
+
             viewport.addEventListener('resize', update);
-            document.addEventListener('focusin', update);
-            document.addEventListener('focusout', () => setTimeout(update, 0));
+            document.addEventListener('focusin', updateAfterTap);
+            document.addEventListener('focusout', updateAfterTap);
         },
 
         /**
