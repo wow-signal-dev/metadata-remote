@@ -39,7 +39,7 @@
     // Import TransitionController (will be defined later)
     let TransitionController = null;
     
-    // Counts the presses of "Reset" (see resetForm)
+    // Counts presses of "Reset" (see resetForm)
     let resetRequestId = 0;
     
     // Dynamic fields tracking
@@ -462,9 +462,9 @@
         },
         
         /**
-         * The words for a write to several files that did not reach every file
+         * Message for a write to several files that failed for some of them
          * @param {string} verb - e.g. 'Applied to'
-         * @param {Object} result - The server's answer
+         * @param {Object} result - The server's response
          * @returns {string|null} null if it reached every file
          */
         partialFailure(verb, result) {
@@ -489,7 +489,7 @@
          * The other fields are left as they are, with whatever has been typed in them.
          * @param {Array<string>} fields - Field IDs that were written
          * @param {Object} [sent] - {fieldId: text that was sent}
-         * @param {boolean} [withArt] - Also show the album art as it is now, unless an image waits to be saved
+         * @param {boolean} [withArt] - Also show the current album art, unless an image is pending
          */
         async refreshSelection(fields, sent, withArt) {
             const shown = State.multiSummary;
@@ -635,10 +635,9 @@
                 }
             });
             
-            // The image that waits now is sent. One that comes while the request runs
-            // (asked for by its address before "Save all fields" was pressed) is not:
-            // it goes on waiting, with its buttons. (Until 2026-12-21 it was taken for
-            // the saved one.)
+            // Send the image that is pending now. One that arrives while the request runs
+            // (requested from a URL before "Save all fields" was pressed) is not sent and
+            // stays pending, with its buttons.
             const artSent = State.pendingAlbumArt || null;
             if (artSent) {
                 data.art = artSent;
@@ -706,7 +705,7 @@
             
             UIUtils.setFormEnabled(true);
             
-            // Restore focus to the previously focused element (not into a pane loaded since)
+            // Restore focus to the previously focused element (unless the pane was reloaded)
             if (!paneMovedOn() && previouslyFocused && previouslyFocused.id && document.getElementById(previouslyFocused.id)) {
                 const element = document.getElementById(previouslyFocused.id);
                 element.focus();
@@ -754,15 +753,13 @@
             const written = [];
             const sent = {};
             const problems = [];
-            const reasons = [];      // of the problems, without the name of the field
-            let partial = null;      // the answer with the most files that failed, if some did
+            const reasons = [];      // error texts without the field name
+            let partial = null;      // the response with the most failed files, if any
             const notePartial = (outcome, result) => {
                 if (outcome.partial && (!partial || (result.errors || []).length > (partial.errors || []).length)) partial = result;
             };
-            // The answers are for the pane as it is now. If it is loaded anew before the
-            // last one is there, nothing below touches it. (Until 2026-12-21 the file
-            // opened meanwhile said "Saved to N files!", and what was typed into it lost
-            // its buttons and the keyboard.)
+            // The responses are for the current contents of the pane. If it is reloaded
+            // before the last one arrives, the code below leaves it alone.
             const paneMovedOn = this.paneWatch();
             
             for (const { field, value } of edits) {
@@ -800,10 +797,10 @@
                     problems.push(`Album art: ${this.describeFilesError(err, 'not saved')}`);
                     reasons.push(this.describeFilesError(err, ''));
                 }
-                // The image that was written is no longer waiting. In a pane loaded anew
-                // since, the image that waits and the album art shown are that pane's;
-                // and an image that came while the request ran (asked for by its
-                // address beforehand) was not written: it goes on waiting, and is shown.
+                // The image that was written is no longer pending. If the pane has been
+                // reloaded, its pending image and album art belong to the new load. An image
+                // that arrived while the request ran (requested from a URL earlier) was not
+                // written: it stays pending and is shown.
                 if (artWritten && !paneMovedOn() && State.pendingAlbumArt === art) State.pendingAlbumArt = null;
             }
             
@@ -872,18 +869,17 @@
             const button = document.querySelector('.clear-btn');
             showButtonStatus(button, '', 'processing');
             
-            // The answer belongs to the pane as it is now. If another file, a selection
-            // or this file again is loaded into the pane before the answer is there, or
-            // the file gets another name, the answer is dropped: it would draw this
-            // file's fields and album art over what the pane shows by then, and a save
-            // would write them to the file that is open then.
+            // The response is for the file open now. If the pane is reloaded (another file,
+            // a selection, this file again) or the file is renamed before it arrives, drop
+            // it: it would draw this file's fields and album art over what the pane shows,
+            // and a save would write them to the wrong file.
             const file = State.currentFile;
             const loadId = State.loadFileRequestId;
             const resetId = ++resetRequestId;
             const paneMovedOn = () => {
                 if (State.currentFile === file && State.loadFileRequestId === loadId) return false;
-                // A load into the pane has cleared the button already. Without one (a
-                // rename) it still turns, unless "Reset" was pressed again since.
+                // A reload of the pane has already cleared the button. After a rename it
+                // still shows its spinner, unless "Reset" was pressed again.
                 if (resetId === resetRequestId && State.loadFileRequestId === loadId) {
                     ButtonStatus.clearButtonStatus(button);
                 }
@@ -1095,7 +1091,7 @@
                     // The field as the files now hold it; other fields keep what was typed in them
                     await this.refreshSelection([field], { [field]: value });
                     setTimeout(() => {
-                        // Not the controls of a pane loaded in that second
+                        // Skip this if the pane was reloaded in that second
                         if (!paneMovedOn() && input.value === (State.originalMetadata[field] || '')) {
                             this.hideFieldControls(field);
                         }
@@ -1237,14 +1233,13 @@
         },
         
         /**
-         * For a request that writes what the pane shows, taken before it is sent: a
-         * test of whether the pane has been loaded anew by the time the answer is
-         * there (another file, a selection, the same file again, a load that failed).
-         * The answer is then not for what the pane holds. The stored values the page
-         * keeps, the boxes and the buttons are that later load's, and acting on the
-         * answer put one file's text into the pane of another, from where the next
-         * save wrote it into that file. A new name for the file is no new load: the
-         * pane still holds what was written.
+         * Call this before sending a request that writes what the pane shows. It returns
+         * a function that tells whether the pane has been reloaded since (another file, a
+         * selection, the same file again, a failed load). If so, the stored values, fields
+         * and buttons belong to the new load, and applying the response would put one
+         * file's text into another file's pane, where the next save would write it.
+         * Renaming the file does not count as a reload: the pane still holds what was
+         * written.
          * @returns {function(): boolean}
          */
         paneWatch() {
@@ -1253,14 +1248,13 @@
         },
         
         /**
-         * The answer to a write came after the pane had been loaded anew (paneWatch).
-         * Nothing of the pane is touched: it was read after the write. The write is
-         * done all the same, so the history is read again. One that failed is said
-         * with the file's name, since the button that would say it is another file's now;
-         * so is one that did not reach every file.
-         * @param {string|null} [failure] - What to tell the user if the write failed
-         *     (lateFailure), wholly or for some of the files (partialFailure)
-         * @param {boolean} [written] - Whether anything was written; by default, if there is no failure to tell
+         * Handle the response to a write that arrived after the pane was reloaded
+         * (paneWatch). Leave the pane alone: it was read after the write. If anything was
+         * written, reload the history. Failures, including partial ones, are reported with
+         * the file name, since the button that would show them now belongs to another file.
+         * @param {string|null} [failure] - Error message if the write failed completely
+         *     (lateFailure) or for some of the files (partialFailure)
+         * @param {boolean} [written] - Whether anything was written; defaults to true if there is no failure
          */
         writeAnsweredLate(failure, written = !failure) {
             if (written && loadHistoryCallback) {
@@ -1272,9 +1266,9 @@
         },
         
         /**
-         * The words for a write that failed and was answered late
+         * Error message for a failed write whose response arrived late
          * @param {string} kind - 'save', 'delete' or 'folder'; for album art 'artSave', 'artDelete' or 'artFolder'
-         * @param {string} target - Path of the file that was open, or the name of what was written to
+         * @param {string} target - Path of the file that was open, or a label for what was written to
          * @param {string} [reason] - The server's reason
          * @returns {string}
          */
@@ -1372,9 +1366,9 @@
             }
             const file = State.currentFile;
             if (!file) return;
-            // The answer is older than what the pane holds, and is dropped, if the pane
-            // was loaded anew meanwhile or the field was saved again: every save puts
-            // what it wrote into State.originalMetadata when it is answered
+            // Drop the response if the pane was reloaded or the field was saved again in
+            // the meantime, because it is then out of date: every successful save updates
+            // State.originalMetadata
             const paneMovedOn = this.paneWatch();
             const known = State.originalMetadata[field];
             try {
@@ -2699,7 +2693,7 @@
                 const result = await API.deleteMetadataField(file, fieldId);
                 
                 if (paneMovedOn()) {
-                    // The field that was deleted is not one of the pane as it is now
+                    // The deleted field does not belong to what the pane shows now
                     this.writeAnsweredLate(result.status === 'success' ? null : this.lateFailure('delete', file, result.error));
                 } else if (result.status === 'success') {
                     // Get field display name for success message
@@ -2895,9 +2889,9 @@
                     UIUtils.showStatus(message, result.status === 'partial' ? 'warning' : 'success');
                     
                     const showOutcome = () => {
-                        // The pane was loaded anew meanwhile: it is not read again, which would
-                        // drop what has been typed into another file since. That some files
-                        // failed is said here; a note above the fields would be another selection's.
+                        // The pane was reloaded in the meantime. Do not reload it again, which would
+                        // discard what has been typed since. Report partial failures here, because a
+                        // note above the fields would refer to the wrong selection.
                         if (paneMovedOn()) {
                             this.writeAnsweredLate(this.partialFailure('Deleted the field from', result), true);
                             return;
@@ -2916,7 +2910,7 @@
                         
                         // Restore focus after reload completes
                         setTimeout(() => {
-                            // Not into a pane loaded since
+                            // Skip this if the pane was reloaded
                             if (reloadedPaneMovedOn()) return;
                             
                             // Restore the focused pane state
@@ -2945,7 +2939,7 @@
                             }
                         }, 100);
                     };
-                    // At once if the pane has moved on already, else when the checkmark has been seen
+                    // Immediately if the pane has been reloaded, otherwise after the checkmark has been shown
                     if (paneMovedOn()) showOutcome();
                     else setTimeout(showOutcome, 1000);
                     

@@ -322,8 +322,8 @@
          * Undo the selected action
          */
         async undoAction() {
-            // The action as it is selected now. Another one can be clicked while the
-            // requests below are under way, and the undo must not go to that one.
+            // Remember the selected action: the user can click another one while the
+            // requests below are running, and the undo must not apply to that one.
             const actionId = State.selectedHistoryAction;
             if (!actionId) return;
 
@@ -335,8 +335,8 @@
                 // Get action details before undo
                 const actionDetails = await API.getHistoryAction(actionId);
                 
-                // What the page shows as the undo is sent. A file or folder opened after
-                // that is read after the undo and stays as it is.
+                // What the page shows when the undo is sent. A file or folder opened later
+                // is read after the undo, so it is already up to date.
                 const currentFileBefore = State.currentFile;
                 const currentPathBefore = State.currentPath;
                 const paneMovedOn = window.MetadataRemote.Metadata.Editor.paneWatch();
@@ -352,7 +352,7 @@
                         showStatusCallback(`Undo successful! ${result.filesUpdated} file(s) reverted.`, 'success');
                     }
                     
-                    // Reload the file list, unless another folder has been chosen meanwhile
+                    // Reload the file list, unless another folder has been selected in the meantime
                     if (State.currentPath === currentPathBefore) {
                         await loadFilesCallback(currentPathBefore);
                     }
@@ -397,8 +397,8 @@
          * Redo the selected action
          */
         async redoAction() {
-            // The action as it is selected now. Another one can be clicked while the
-            // requests below are under way, and the redo must not go to that one.
+            // Remember the selected action: the user can click another one while the
+            // requests below are running, and the redo must not apply to that one.
             const actionId = State.selectedHistoryAction;
             if (!actionId) return;
 
@@ -410,8 +410,8 @@
                 // Get action details before redo
                 const actionDetails = await API.getHistoryAction(actionId);
                 
-                // What the page shows as the redo is sent. A file or folder opened after
-                // that is read after the redo and stays as it is.
+                // What the page shows when the redo is sent. A file or folder opened later
+                // is read after the redo, so it is already up to date.
                 const currentFileBefore = State.currentFile;
                 const currentPathBefore = State.currentPath;
                 const paneMovedOn = window.MetadataRemote.Metadata.Editor.paneWatch();
@@ -427,7 +427,7 @@
                         showStatusCallback(`Redo successful! ${result.filesUpdated} file(s) updated.`, 'success');
                     }
                     
-                    // Reload the file list, unless another folder has been chosen meanwhile
+                    // Reload the file list, unless another folder has been selected in the meantime
                     if (State.currentPath === currentPathBefore) {
                         await loadFilesCallback(currentPathBefore);
                     }
@@ -471,15 +471,12 @@
         /**
          * After an undo or redo: read what the metadata pane shows again. With several
          * files selected that is the selection; otherwise the file that was open, if
-         * it is listed or the action changed it. (Until 2026-12-22 a file of another
-         * folder than the one listed kept showing the undone values, and the next "Save
-         * all fields" wrote them back.) A pane loaded anew since the action was sent was read after it
-         * and is left alone. (Until 2026-12-21 the page went back to the file that was open
-         * before, also under a long-field editor opened on another one meanwhile, which
-         * then wrote to that file.)
+         * it is listed or the action changed it; otherwise the pane would keep the undone
+         * values and the next "Save all fields" would write them back. If the pane has been
+         * reloaded since the action was sent, it is already up to date and is left alone.
          * @param {string|null} currentFileBefore - The file that was open before the action
-         * @param {Function} paneMovedOn - Editor.paneWatch(), taken when the action was sent
-         * @param {Array<string>} changedFiles - The files of the action, as paths on the server
+         * @param {Function} paneMovedOn - Editor.paneWatch(), called when the action was sent
+         * @param {Array<string>} changedFiles - Server paths of the files the action changed
          */
         async reloadShown(currentFileBefore, paneMovedOn, changedFiles) {
             if (paneMovedOn()) return;

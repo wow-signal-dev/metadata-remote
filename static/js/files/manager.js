@@ -41,20 +41,20 @@
     let selectionTimer = null;
     const SELECTION_DELAY = 300;
     
-    // A file's metadata usually arrives within a few milliseconds. The fields of the
-    // file shown before stay on screen (switched off) for this long before the loading
-    // indicator takes their place, so that the pane does not blink at every file.
+    // A file's metadata usually arrives within a few milliseconds. The previous file's
+    // fields stay on screen (disabled) for this long before the loading indicator
+    // replaces them, so that the pane does not flicker on every file.
     const LOADING_INDICATOR_DELAY = 150;
     let loadingIndicatorTimer = null;
-    // While they stay, the fields of another file are made inert (see loadFile). A browser
-    // too old for that (before Chrome 102, Firefox 112, Safari 15.5) does not keep them:
-    // there the loading indicator takes their place at once, as it did before 1.4.0.
+    // Until then the previous file's fields are inert (see loadFile). Browsers without
+    // `inert` (before Chrome 102, Firefox 112, Safari 15.5) show the loading indicator
+    // immediately instead, as before 1.4.0.
     const INERT_SUPPORTED = 'inert' in HTMLElement.prototype;
     
-    // The request of the metadata pane and of the file list that is under way: given up
-    // when another one is started. That spares the download of an answer nobody waits
-    // for. The server cannot see it and still does the work for a row left behind (it
-    // takes one request at a time), so the page must not ask for every row passed.
+    // The current requests of the metadata pane and the file list. Starting a new one
+    // aborts the old one, which saves downloading an unneeded response. The server does
+    // not notice the abort and still does the work (it handles one request at a time),
+    // so the page must not request every row the user passes.
     let paneRequest = null;
     let listRequest = null;
     
@@ -776,9 +776,9 @@
             const requestId = ++State.loadFileRequestId;
             const request = this.newPaneRequest();
             
-            // Whether the pane shows one file, completely: its fields can stay until the
-            // new ones are there. Anything else (nothing, a selection, a load under way)
-            // gives way to the loading indicator at once.
+            // Whether the pane shows one fully loaded file: its fields can stay until the
+            // new ones arrive. Anything else (nothing, a selection, a load in progress)
+            // is replaced by the loading indicator immediately.
             const wrapper = document.getElementById('metadata-content-wrapper');
             const fileShown = !State.selectionShown && !!(State.metadata && State.metadata.file_path)
                 && wrapper.style.display !== 'none' && !wrapper.classList.contains('selection-refused');
@@ -828,7 +828,7 @@
             document.getElementById('no-file-message').style.display = 'none';
             document.getElementById('metadata-section').style.display = 'block';
             
-            // Show loading indicator: at once, or if the answer takes a while (see fileShown)
+            // Show loading indicator: immediately, or if the response takes a while (see fileShown)
             this.setLoadingText('Loading metadata...');
             wrapper.classList.remove('selection-refused');
             const keyboardLoad = !!(listItem && listItem.classList.contains('keyboard-focus'));
@@ -851,10 +851,10 @@
                 controls.classList.remove('visible');
             });
             
-            // The fields on screen belong to another file than the one writes now go to
-            // (State.currentFile): until the answer is there they take no click, key or
-            // focus, whatever switches the buttons of the page on meanwhile. Where the
-            // browser cannot do that, they do not stay.
+            // The fields on screen still belong to the previous file, but writes already go
+            // to the new one (State.currentFile). Until the response arrives they are inert,
+            // even if other code re-enables the page's buttons. Browsers without `inert`
+            // hide them instead.
             const fieldsOfAnotherFile = fileShown && State.metadata.file_path !== filepath;
             if (fileShown && (INERT_SUPPORTED || !fieldsOfAnotherFile)) {
                 if (fieldsOfAnotherFile) {
@@ -1011,10 +1011,9 @@
                 if (requestId === State.loadFileRequestId) {
                     console.error('Error loading metadata:', err);
                     this.cancelLoadingIndicator();
-                    // The pane still holds the fields of the file shown before. No file is
-                    // open now: the pane goes back to "Select a file", so that nothing of
-                    // that file can be written to this one. The row stays selected; a click
-                    // on it tries again.
+                    // The pane still holds the previous file's fields. No file is open now, so
+                    // return to "Select a file"; otherwise the old file's values could be saved
+                    // to this one. The row stays selected, and clicking it tries again.
                     State.currentFile = null;
                     State.originalFilename = '';
                     State.metadata = null;
@@ -1209,8 +1208,8 @@
         },
         
         /**
-         * Give up the request the metadata pane is waiting for, if any, and start the
-         * next one. For the two loads of the pane (one file, a selection).
+         * Abort the metadata pane's current request, if any, and start the next one.
+         * Used by both loads of the pane (one file, a selection).
          * @returns {AbortController} Its signal goes to the new request
          */
         newPaneRequest() {
@@ -1220,7 +1219,7 @@
         },
         
         /**
-         * Drop a loading indicator that is waiting to be shown (LOADING_INDICATOR_DELAY)
+         * Cancel a loading indicator that has not been shown yet (LOADING_INDICATOR_DELAY)
          */
         cancelLoadingIndicator() {
             if (loadingIndicatorTimer) {
@@ -1270,7 +1269,7 @@
             UIUtils.setFormEnabled(false);
             showButtonStatus(button, 'Renaming...', 'processing');
             
-            // Another file may be opened before the answer is there
+            // Another file may be opened before the response arrives
             const oldPath = State.currentFile;
             try {
                 const result = await API.renameFile(oldPath, newName);
@@ -1282,7 +1281,7 @@
                     // The selection is kept by path: it follows the new name
                     State.selectedFiles = State.selectedFiles.map(path => path === oldPath ? result.newPath : path);
                     if (State.selectionAnchor === oldPath) State.selectionAnchor = result.newPath;
-                    // The pane follows too, unless it has gone on to another file
+                    // Update the pane too, unless it now shows another file
                     if (State.currentFile === oldPath) {
                         State.currentFile = result.newPath;
                         State.originalFilename = finalName;

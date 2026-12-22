@@ -86,11 +86,11 @@
         /**
          * Enable or disable all form inputs and buttons
          * @param {boolean} enabled - Whether to enable or disable
-         * @param {boolean} [paneOnly] - Only the buttons of the metadata pane and of the
-         *     long-field editor. For reading a file into the pane: that happens at every
-         *     step through the file list, and the buttons of the folders and files panes,
-         *     the tab bar of the phone layout and the help box have no part in it. A
-         *     click or a key press on one of them while it is switched off is lost.
+         * @param {boolean} [paneOnly] - Only the buttons of the metadata pane and the
+         *     long-field editor. Used when loading a file into the pane, which happens at
+         *     every step through the file list: the buttons of the folders and files panes,
+         *     the phone tab bar and the help box are not affected, because a click or key
+         *     press on a disabled button is lost.
          */
         setFormEnabled(enabled, paneOnly = false) {
             const inputs = document.querySelectorAll('#metadata-form input');

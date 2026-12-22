@@ -126,8 +126,8 @@ def add_security_headers(response):
     )
     response.headers['Content-Security-Policy'] = csp
     
-    # Cache-control headers for JSON responses (not for a JSON file under static/,
-    # which static_file() has given its own)
+    # Cache-control headers for JSON responses (except JSON files under static/,
+    # whose headers static_file() sets)
     if response.mimetype == 'application/json' and request.endpoint != 'static':
         response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
         response.headers['Pragma'] = 'no-cache'
@@ -136,15 +136,15 @@ def add_security_headers(response):
     return response
 
 def accepts_gzip():
-    """Whether the client of this request takes gzip"""
+    """Whether the client accepts gzip"""
     return request.accept_encodings.quality('gzip') > 0
 
 @app.after_request
 def compress_answer(response):
     """
-    Send JSON and the page compressed to a client that takes gzip. Left as they are:
-    audio and anything else sent from a file or as a stream, parts of a file (206),
-    answers without a body and short ones. Static files are compressed by static_file().
+    Compress JSON and the page for clients that accept gzip. Not compressed here:
+    audio and anything else sent from a file or as a stream, partial content (206),
+    and empty or short responses. static_file() compresses the static files.
     """
     if (response.direct_passthrough or response.is_streamed
             or response.status_code in (204, 206, 304)
@@ -156,21 +156,21 @@ def compress_answer(response):
     if len(data) < MIN_COMPRESS_BYTES:
         return response
     
-    # The answer depends on what the client takes: a cache in between must know
+    # The response depends on Accept-Encoding, and caches in between must know that
     response.vary.add('Accept-Encoding')
     if accepts_gzip():
-        # A route whose answer is mostly a picture says so (g.carries_picture)
+        # Routes whose response is mostly an image set g.carries_picture
         response.set_data(gzip_answer(data, g.get('carries_picture', False)))
         response.headers['Content-Encoding'] = 'gzip'
     return response
 
 def conditional_gzip(response, tag):
     """
-    make_conditional() for an answer whose ETag is `tag` with "-gzip" added. Also
-    answers 304 to a request that names the tag without the addition: Caddy with
-    `encode` takes "-gzip" off the If-None-Match of every request it passes on (it
-    adds such endings to ETags itself), and without this the page behind it would be
-    sent whole on every load. What the browser has is this version either way.
+    make_conditional() for a response whose ETag is `tag` plus "-gzip". Also returns
+    304 if the request sends the tag without that suffix: Caddy with `encode` strips
+    "-gzip" from If-None-Match (it adds such suffixes to ETags itself), and without
+    this the page would be sent in full on every load behind it. The browser has the
+    current version in both cases.
     """
     response.make_conditional(request)
     if (response.status_code == 200 and request.method in ('GET', 'HEAD')
@@ -181,7 +181,7 @@ def conditional_gzip(response, tag):
 
 @app.url_defaults
 def add_static_version(endpoint, values):
-    """url_for('static', filename=...) names a file together with the version of its contents (?v=...)"""
+    """Add the version of the file's contents (?v=...) to url_for('static', filename=...)"""
     if endpoint == 'static' and 'filename' in values and 'v' not in values:
         version = asset_version(values['filename'])
         if version:
@@ -190,12 +190,12 @@ def add_static_version(endpoint, values):
 @app.route('/static/<path:filename>', endpoint='static')
 def static_file(filename):
     """
-    A file under static/. Asked for with the version of its contents (as every address
-    in the page is), it may be kept for a year without asking again; its address
-    changes when its contents do. Asked for without a version or with another one
-    (an address typed by hand, the icons named in manifest.json, a page from before
-    the file changed), it is to be checked on every use, and a 304 is the answer
-    while it is unchanged. Scripts, the stylesheet and other text are sent gzipped.
+    Serve a file under static/. With the current version in the URL (as in every URL
+    on the page), browsers may cache it for a year without revalidating; the URL
+    changes when the contents do. Without a version or with an outdated one (a URL
+    typed by hand, the icons in manifest.json, a page loaded before the file changed),
+    browsers must revalidate on every use and get a 304 if the file is unchanged.
+    Scripts, the stylesheet and other text are sent gzipped.
     """
     gzip_wanted = accepts_gzip()
     asset = get_asset(filename, with_gzip=gzip_wanted)
@@ -205,12 +205,12 @@ def static_file(filename):
     if asset.compressible and gzip_wanted:
         response = Response(asset.gzipped, mimetype=asset.mimetype)
         response.headers['Content-Encoding'] = 'gzip'
-        # Not the tag of the uncompressed file: the bytes differ
+        # Not the ETag of the uncompressed file, because the bytes differ
         response.set_etag(f'{asset.version}-gzip')
         conditional_gzip(response, asset.version)
     else:
-        # With the version as its tag from the start, so that the conditions of the
-        # request (If-None-Match, If-Range, ...) are judged once and against that tag
+        # Set the version as the ETag here, so that the request's conditions
+        # (If-None-Match, If-Range, ...) are evaluated once and against that tag
         response = send_from_directory(STATIC_DIR, filename, etag=asset.version)
     
     if asset.compressible:
@@ -247,8 +247,8 @@ def sanitize_log_data(data):
 def index():
     html = render_template('index.html', version=VERSION, max_selected_files=MAX_SELECTED_FILES,
                            max_recursive_files=MAX_RECURSIVE_FILES, max_art_bytes=MAX_ART_BYTES)
-    # The page is checked on every load and is the same until the app or one of its
-    # static files changes (it names them by version): a reload is answered with 304
+    # Browsers revalidate the page on every load. It only changes when the app or a
+    # static file changes (its URLs contain the versions), so most reloads get a 304
     response = Response(html, mimetype='text/html')
     response.headers['Cache-Control'] = 'no-cache'
     tag = hashlib.sha256(html.encode('utf-8')).hexdigest()[:16]
@@ -780,7 +780,7 @@ def get_metadata(filename):
         # For backward compatibility, also include standard fields at root level
         response_data.update(standard_fields)
         
-        # The album art is sent once: base64 of an image is large, and the page reads it here
+        # Send the album art only once, because base64 images are large. The page reads it here
         response_data['hasArt'] = bool(art)
         response_data['art'] = art
         g.carries_picture = bool(art)

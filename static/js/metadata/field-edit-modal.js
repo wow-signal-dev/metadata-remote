@@ -39,9 +39,9 @@
         currentFieldInfo: null,
         originalContent: '',
         triggerElement: null,
-        // How often the editor has been opened: a timer set by one opening must not act on a later one
+        // Counts how often the editor has been opened, so that a timer set by one opening does not act on a later one
         openCount: 0,
-        // True once an apply of this opening has been stored: the pane then holds the saved text
+        // True once an apply has been saved since the editor was opened: the pane then holds the saved text
         applied: false,
         updateButtonStatesTimeout: null,
         charCountTimeout: null,
@@ -244,11 +244,10 @@
             clearTimeout(this.updateButtonStatesTimeout);
             clearTimeout(this.charCountTimeout);
             
-            // If canceling, restore original value. Not after an apply that was stored:
-            // "Cancel" or a click beside the editor before it closes itself then has
-            // nothing to take back. The pane already holds the saved text, and putting
-            // the text from before the save back made the next "Save all fields" write
-            // it over the saved one.
+            // If canceling, restore the original value, but not after a successful apply:
+            // "Cancel" or a click outside the editor before it closes itself must not restore
+            // the old text. The pane already holds the saved text, and the next "Save all
+            // fields" would overwrite it with the old one.
             if (isCancel && this.currentField && !this.applied) {
                 const button = document.querySelector(`button[data-field="${this.currentField}"]`);
                 
@@ -319,12 +318,10 @@
             this.originalContent = '';
             this.applied = false;
             
-            // Return focus to trigger element, 200 ms later. By then the user may have
-            // clicked into another box, and the keyboard stays there: taking it back to
-            // the field's button made the next typed space open the editor again. The
-            // focus goes back only from where the editor left it (in its own box, or
-            // nowhere after a click on the overlay), and not when the editor was
-            // opened again meanwhile.
+            // Return focus to the trigger element after 200 ms, but only if it is still in
+            // the editor or on the page body (after a click on the overlay), and the editor
+            // has not been opened again. If the user has clicked into another field by then,
+            // focus stays there: otherwise the next space typed would reopen the editor.
             if (this.triggerElement) {
                 const trigger = this.triggerElement;
                 setTimeout(() => {
@@ -488,8 +485,8 @@
         },
         
         /**
-         * After an apply has been stored: the editor, if it still shows that field, has
-         * nothing left to put back when it is closed by hand (see close()).
+         * Call after a successful apply: if the editor still shows that field, closing it
+         * no longer restores the old text (see close()).
          */
         noteApplied(field) {
             if (this.isOpen() && this.currentField === field) {
@@ -498,9 +495,9 @@
         },
         
         /**
-         * The editor's own close, some time after an apply. It closes the editor that
-         * sent the apply and no other: one closed by hand since stays closed, and one
-         * opened since, for this field or another, stays open with what was typed into it.
+         * Close the editor automatically some time after an apply, but only if it is still
+         * the one that sent the apply. An editor opened since, for this field or another,
+         * stays open with what was typed into it.
          * @param {number} opened - openCount when the apply was sent
          */
         closeIfStill(opened) {
@@ -510,18 +507,17 @@
         },
         
         /**
-         * An apply was stored, but the pane was loaded anew before the answer came
-         * (Editor.paneWatch): the stored values and the buttons of the pane are that
-         * load's, and nothing of the answer is put into them. If the editor that sent
-         * the apply is still the open one, it shows the result and closes as after
-         * any apply, and it has nothing to put back into the pane either. If it is not,
-         * and the apply did not reach every file, that is said in the error box.
+         * An apply succeeded, but the pane was reloaded before the response arrived
+         * (Editor.paneWatch): the stored values and buttons belong to the new load, so
+         * they are left alone. If the editor that sent the apply is still open, it shows
+         * the result, closes as after any apply, and no longer restores the old text.
+         * Otherwise a partial failure is reported in the error box.
          * @param {number} opened - openCount when the apply was sent
          * @param {HTMLElement} button - The apply button that was pressed
-         * @param {string} message - Its result
+         * @param {string} message - The result to show on it
          * @param {string} type - 'success' or 'warning'
          * @param {number} delay - ms until the editor closes itself
-         * @param {string|null} [failure] - That some files failed (Editor.partialFailure)
+         * @param {string|null} [failure] - Message if some files failed (Editor.partialFailure)
          */
         storedAfterPaneMovedOn(opened, button, message, type, delay, failure) {
             const stillOpen = this.isOpen() && this.openCount === opened;
@@ -534,12 +530,12 @@
         },
         
         /**
-         * An apply failed and the pane was loaded anew before the answer came. If the
-         * editor that sent it is not the open one any more, its button cannot say so.
+         * An apply failed and the pane was reloaded before the response arrived. If the
+         * editor that sent it is no longer open, its button cannot show the failure.
          * @param {number} opened - openCount when the apply was sent
-         * @param {Function} paneMovedOn - The test taken when the apply was sent
-         * @param {string} failure - What to tell the user (Editor.lateFailure)
-         * @returns {boolean} Whether the failure has been said here
+         * @param {Function} paneMovedOn - Editor.paneWatch(), called when the apply was sent
+         * @param {string} failure - Error message (Editor.lateFailure)
+         * @returns {boolean} Whether the failure has been reported here
          */
         failedAfterPaneMovedOn(opened, paneMovedOn, failure) {
             if (!paneMovedOn() || (this.isOpen() && this.openCount === opened)) return false;

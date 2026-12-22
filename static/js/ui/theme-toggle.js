@@ -114,15 +114,15 @@
                 this.checkboxElement.setAttribute('aria-checked', 'false');
             }
             
-            // Update logo. The page gives the addresses of both logos, each with the
-            // version of its file (data-logo-dark, data-logo-light), so that the browser
-            // can keep them; the plain addresses are for a page without them.
+            // Update logo. The page provides both logo URLs, each with its file's version
+            // (data-logo-dark, data-logo-light), so that the browser can cache them. The
+            // plain URLs are a fallback.
             const logo = document.getElementById('app-logo');
             if (logo) {
                 const logoPath = this.currentTheme === this.LIGHT_THEME ? 
                     (logo.dataset.logoLight || '/static/mdrm-logo-light-theme.png') : 
                     (logo.dataset.logoDark || '/static/mdrm-logo-dark-theme.png');
-                // Set only when it differs, or the browser would load the logo again
+                // Set only if it differs; otherwise the browser would load the logo again
                 if (logo.getAttribute('src') !== logoPath) {
                     logo.src = logoPath;
                 }

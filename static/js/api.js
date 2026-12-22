@@ -38,7 +38,7 @@ window.MetadataRemote.API = {
             response = await fetch(url, options);
         } catch (error) {
             // fetch() only rejects when no response arrived (server unreachable, request aborted).
-            // A request the page itself gave up (options.signal) is not an error.
+            // A request the page itself canceled (options.signal) is not an error.
             if (error.name === 'AbortError') {
                 throw error;
             }
@@ -83,7 +83,7 @@ window.MetadataRemote.API = {
     
     async loadFiles(folderPath, recursive = false, signal) {
         // recursive: also the files of every folder beneath it (each with its 'folder')
-        // signal: of an AbortController, for a request the page may give up
+        // signal: from an AbortController, for a request the page may cancel
         return this.call(`/files/${encodeURIComponent(folderPath)}${recursive ? '?recursive=1' : ''}`, { signal });
     },
     

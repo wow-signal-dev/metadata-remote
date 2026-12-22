@@ -49,8 +49,8 @@ const HistoryManager = window.MetadataRemote.History.Manager;
 // Main Application Coordinator
 // =============================
 const AudioMetadataEditor = {
-    // Whether a key is down, and how many rows were chosen for loading since it went
-    // down (see loadNowOrAfterKeyRepeat)
+    // Whether a key is down, and how many rows it has selected for loading since it
+    // was pressed (see loadNowOrAfterKeyRepeat)
     keyIsDown: false,
     rowsChosenByKeyPress: 0,
 
@@ -62,7 +62,7 @@ const AudioMetadataEditor = {
         // Reset state to ensure clean start
         State.reset();
         
-        // A key that is held down sends keydown again and again: only the first one counts
+        // Holding a key down sends repeated keydown events: only the first one counts
         document.addEventListener('keydown', () => {
             if (!this.keyIsDown) {
                 this.keyIsDown = true;
@@ -308,16 +308,16 @@ const AudioMetadataEditor = {
     },
 
     /**
-     * Start a load for the row that was just chosen. A click or a single key press
-     * loads at once (a load that is under way for another row is given up, see
-     * Files.Manager). While a key is held down the rows go by many times a second:
-     * then the load waits until the key has rested on a row for a moment.
-     * "Held down": a key is down and has chosen a row before without being released.
-     * (The key repeat handler cannot tell: a keyboard sends a new keydown for every
-     * repeat, which the handler takes for a new press.) The server reads every file
-     * it is asked for, also one the page has given up.
+     * Start a load for the row that was just selected. A click or a single key press
+     * loads immediately and cancels any load in progress for another row (see
+     * Files.Manager). While a key is held down, rows change many times a second, so
+     * the load waits until the selection has stayed on a row for a moment.
+     * "Held down" means that the key has already selected a row since it was pressed.
+     * (The key repeat handler cannot tell, because it treats every repeated keydown as
+     * a new press.) The server still reads every file it is asked for, even if the
+     * page has canceled the request.
      * @param {Function} load - Starts the load
-     * @param {number} [wait] - Milliseconds to wait in any case (0: load at once)
+     * @param {number} [wait] - Minimum wait in milliseconds (0: load immediately)
      */
     loadNowOrAfterKeyRepeat(load, wait = 0) {
         State.loadFileDebounceTimer = null;
@@ -367,7 +367,7 @@ const AudioMetadataEditor = {
             const filepath = item.dataset.filepath;
             if (filepath) {
                 // A selection of several files is read as a whole, which takes longer and
-                // cannot be given up on the server: it waits until the selection rests
+                // cannot be canceled on the server, so wait until the selection stops changing
                 const several = State.selectedFiles.length > 1;
                 this.loadNowOrAfterKeyRepeat(() => this.loadFile(filepath, item), several ? 300 : 0);
             }

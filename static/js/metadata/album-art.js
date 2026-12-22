@@ -70,9 +70,9 @@
         displayAlbumArtWithMetadata(imageSrc, artDisplay) {
             if (!artDisplay) return;
             
-            // The image is put in place at once and decoded once; its size is written
-            // under it when it has loaded. (Decoding it first to measure it, and drawing
-            // it afterwards, let the art of a file left behind land on the next file.)
+            // Show the image immediately and decode it only once; its dimensions are added
+            // below it when it has loaded. (Decoding it first to measure it could show the
+            // previous file's art on the next file.)
             artDisplay.innerHTML = `
                 <img class="album-art" aria-describedby="art-metadata">
                 <div class="album-art-metadata" id="art-metadata" style="visibility: hidden;">
@@ -89,7 +89,7 @@
                 const header = /^data:image\/(\w+);base64$/.exec(imageSrc.slice(0, Math.max(comma, 0)));
                 if (header) {
                     format = header[1].toUpperCase();
-                    // Size of the image from the length of its base64 text, less the padding
+                    // Image size, computed from the length of its base64 text minus the padding
                     const padding = imageSrc.endsWith('==') ? 2 : imageSrc.endsWith('=') ? 1 : 0;
                     size = Math.floor(((imageSrc.length - comma - 1) * 3) / 4) - padding;
                 }
@@ -129,20 +129,18 @@
         },
         
         /**
-         * Give the keyboard to "Upload" after an album art write has hidden the button
-         * that was pressed, so that it does not fall to the page. Only if the keyboard
-         * is nowhere, or on an album art button that is hidden or switched off by now:
-         * someone who has clicked into a box meanwhile goes on typing there. (Until
-         * 2026-12-21 the keyboard was taken from wherever it was, and a space typed
-         * next pressed "Upload".)
+         * Move focus to "Upload" after an album art write has hidden the button that was
+         * pressed. Only if no element has focus, or if an album art button that is now
+         * hidden or disabled has it: a user who has clicked into a field in the meantime
+         * keeps typing there.
          */
-        focusUploadIfKeyboardIsAdrift() {
+        focusUploadIfFocusLost() {
             const active = document.activeElement;
-            const adrift = !active || active === document.body
+            const focusLost = !active || active === document.body
                 || (active.matches('.save-image-btn, .apply-folder-btn, .delete-art-btn')
                     && (active.disabled || active.getClientRects().length === 0));
             const uploadBtn = document.querySelector('.upload-btn');
-            if (adrift && uploadBtn && !uploadBtn.disabled) uploadBtn.focus();
+            if (focusLost && uploadBtn && !uploadBtn.disabled) uploadBtn.focus();
         },
         
         /**
@@ -229,9 +227,8 @@
             const file = event.target.files[0];
             if (!file) return;
             
-            // The image is for the pane as it is now. Reading a large one takes a moment:
-            // if another file is opened (or this one read again) before it is there, it is
-            // dropped. (Until 2026-12-21 it waited in the other file's pane.)
+            // The image is for the file open now. Reading a large one takes a moment: if
+            // the pane is reloaded first (another file, or this one again), drop the image.
             const paneMovedOn = window.MetadataRemote.Metadata.Editor.paneWatch();
             
             const reader = new FileReader();
@@ -265,15 +262,13 @@
             setFormEnabledCallback(false);
             ButtonStatus.showButtonStatus(button, busyText, 'processing');
             
-            // The answer is for the pane as it is now (Editor.paneWatch). If the pane is
-            // loaded anew before it comes (another file, a selection), the album art
-            // shown, the image that waits to be saved and the album art buttons are that
-            // load's: nothing of the answer is put into them. Until 2026-12-21 it was,
-            // and an image chosen for the other file was dropped or shown as saved.
+            // The response is for the file open now (Editor.paneWatch). If the pane is
+            // reloaded first (another file, a selection), the album art, the pending image
+            // and the album art buttons belong to the new load, so the response is ignored.
             const kind = art ? 'artSave' : 'artDelete';
             const label = Editor.selectionLabel();
             const paneMovedOn = Editor.paneWatch();
-            // The image that waits when the request is sent, if any (see saveAlbumArt)
+            // The image pending when the request is sent, if any (see saveAlbumArt)
             const waiting = State.pendingAlbumArt;
             
             try {
@@ -287,16 +282,16 @@
                     if (outcome.partial) {
                         button.title = (result.errors || []).join('\n');
                     }
-                    // An image fetched by its address meanwhile goes on waiting, with its buttons
+                    // An image fetched from a URL in the meantime stays pending, with its buttons
                     if (State.pendingAlbumArt === waiting) State.pendingAlbumArt = null;
                     loadHistoryCallback();
                     
                     // The album art as the files now hold it, once the status has been seen
-                    // (not that of a pane loaded in that second, nor the keyboard into it)
+                    // (skipped, along with the focus change, if the pane was reloaded in that second)
                     await new Promise(resolve => setTimeout(resolve, 1000));
                     if (!paneMovedOn()) await Editor.refreshSelection([], undefined, true);
                     
-                    if (!paneMovedOn()) this.focusUploadIfKeyboardIsAdrift();
+                    if (!paneMovedOn()) this.focusUploadIfFocusLost();
                 } else {
                     ButtonStatus.showButtonStatus(button, result.error || 'Error', 'error');
                 }
@@ -331,11 +326,11 @@
             button.disabled = true;
             ButtonStatus.showButtonStatus(button, 'Deleting...', 'processing');
             
-            // An answer for a pane loaded anew since changes nothing in it (see writeArtToSelection)
+            // Ignore the response if the pane has been reloaded (see writeArtToSelection)
             const Editor = window.MetadataRemote.Metadata.Editor;
             const file = State.currentFile;
             const paneMovedOn = Editor.paneWatch();
-            // The image that waits when the request is sent, if any (see saveAlbumArt)
+            // The image pending when the request is sent, if any (see saveAlbumArt)
             const waiting = State.pendingAlbumArt;
             
             try {
@@ -346,7 +341,7 @@
                 } else if (result.status === 'success') {
                     State.currentAlbumArt = null;
                     
-                    // An image chosen while the request ran goes on waiting, shown with its buttons
+                    // An image chosen while the request ran stays pending, with its buttons
                     if (State.pendingAlbumArt === waiting) {
                         State.pendingAlbumArt = null;
                         
@@ -361,7 +356,7 @@
                     loadHistoryCallback();
                     
                     // Return focus to upload button
-                    this.focusUploadIfKeyboardIsAdrift();
+                    this.focusUploadIfFocusLost();
                 } else {
                     ButtonStatus.showButtonStatus(button, 'Error', 'error');
                 }
@@ -391,15 +386,13 @@
             button.disabled = true;
             ButtonStatus.showButtonStatus(button, 'Saving...', 'processing');
             
-            // An answer for a pane loaded anew since changes nothing in it (see writeArtToSelection)
+            // Ignore the response if the pane has been reloaded (see writeArtToSelection)
             const Editor = window.MetadataRemote.Metadata.Editor;
             const file = State.currentFile;
             const paneMovedOn = Editor.paneWatch();
-            // The image that is sent. "Upload" and "From URL" work while the request
-            // runs: an image chosen meanwhile, or in the second after the answer, is
-            // not the one that was saved. It goes on waiting, with its buttons. (Until
-            // 2026-12-21 it was taken for the saved one: shown without its buttons,
-            // and "Save all fields" did not send it.)
+            // The image that is sent. "Upload" and "From URL" work while the request runs,
+            // so an image chosen before the buttons are hidden (up to a second after the
+            // response) is not the saved one. It stays pending, with its buttons.
             const sent = State.pendingAlbumArt;
             
             try {
@@ -413,14 +406,14 @@
                     if (State.pendingAlbumArt === sent) State.pendingAlbumArt = null;
                     
                     setTimeout(() => {
-                        // Not the buttons of a pane loaded in that second, nor the keyboard into it;
-                        // and not the buttons of an image chosen since
+                        // Skip this if the pane was reloaded in that second or another image
+                        // was chosen
                         if (paneMovedOn() || State.pendingAlbumArt) return;
                         document.querySelector('.save-image-btn').style.display = 'none';
                         document.querySelector('.apply-folder-btn').style.display = 'none';
                         
                         // Return focus to upload button after buttons are hidden
-                        this.focusUploadIfKeyboardIsAdrift();
+                        this.focusUploadIfFocusLost();
                     }, 1000);
                     
                     loadHistoryCallback();
@@ -465,11 +458,11 @@
             setFormEnabledCallback(false);
             ButtonStatus.showButtonStatus(button, 'Applying...', 'processing');
             
-            // An answer for a pane loaded anew since changes nothing in it (see writeArtToSelection)
+            // Ignore the response if the pane has been reloaded (see writeArtToSelection)
             const openFile = State.currentFile;
             const paneMovedOn = Editor.paneWatch();
-            // The image that waits when the request is sent, if any (see saveAlbumArt). One
-            // asked for by its address before can still come while the folder is written.
+            // The image pending when the request is sent, if any (see saveAlbumArt). One
+            // requested from a URL earlier can still arrive while the folder is written.
             const waiting = State.pendingAlbumArt;
             
             try {
@@ -485,14 +478,14 @@
                         State.currentAlbumArt = waiting;
                         if (State.pendingAlbumArt === waiting) State.pendingAlbumArt = null;
                         setTimeout(() => {
-                            // Not the buttons of a pane loaded in that second, nor the keyboard into it;
-                            // and not the buttons of an image chosen since (see saveAlbumArt)
+                            // Skip this if the pane was reloaded in that second or another image
+                            // was chosen (see saveAlbumArt)
                             if (paneMovedOn() || State.pendingAlbumArt) return;
                             document.querySelector('.save-image-btn').style.display = 'none';
                             document.querySelector('.apply-folder-btn').style.display = 'none';
                             
                             // Return focus to upload button after buttons are hidden
-                            this.focusUploadIfKeyboardIsAdrift();
+                            this.focusUploadIfFocusLost();
                         }, 1000);
                     }
                     
@@ -633,11 +626,10 @@
                 failure = err.message || 'The image could not be fetched';
             }
             
-            // The pane was loaded anew while the image was on its way (another file, a
-            // selection, the same file again): the image is dropped. (Until 2026-12-21 one
-            // that came while the same file was being read was kept: the file's own album
-            // art was drawn over it, and the next "Save all fields" wrote it unseen.) The
-            // address field is closed by the load.
+            // Drop the image if the pane was reloaded while it was being fetched (another
+            // file, a selection, the same file again). If it were kept, the file's own album
+            // art would be drawn over it and the next "Save all fields" would write it
+            // unseen. The reload has already closed the URL field.
             if (paneMovedOn()) return;
             
             ButtonStatus.clearButtonStatus(button);
